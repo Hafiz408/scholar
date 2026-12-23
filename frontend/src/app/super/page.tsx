@@ -316,6 +316,7 @@ export default function SuperPage() {
               onClick={handleSend}
               disabled={isStreaming || !input.trim()}
               className="flex-shrink-0"
+              aria-label="Send" // the dots shown while answering have no text
             >
               {isStreaming ? (
                 <span className="flex items-center gap-1.5">
