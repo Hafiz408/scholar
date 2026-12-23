@@ -398,17 +398,18 @@ def test_earlier_passages_keep_the_evidence_for_old_answers():
     from app.agents.grounded_chat import earlier_passages
     from app.models.schemas import RetrievedChunk
 
-    def cited(source_id, content):
-        return {"number": 1, "source_id": source_id, "source_title": "B", "content": content, "page_number": 4,
+    def cited(source_id, page):
+        return {"number": 1, "source_id": source_id, "source_title": "B", "content": "x", "page_number": page,
                 "section_title": None, "relevance_score": 0.5, "retrieval_method": "vector"}
 
     history = [
-        {"role": "assistant", "content": "a", "citations": [cited("s1", "old"), cited("gone", "x")]},
+        {"role": "assistant", "content": "a", "citations": [cited("s1", 1), cited("gone", 9)]},
         {"role": "user", "content": "q"},
-        {"role": "assistant", "content": "b", "citations": [cited("s1", "new"), cited("s1", "fresh"), cited("s1", "old")]},
+        {"role": "assistant", "content": "b", "citations": [cited("s1", 2), cited("s1", 3), cited("s1", 1)]},
     ]
-    fresh = [RetrievedChunk(source_id="s1", source_title="B", content="fresh", relevance_score=1, retrieval_method="vector")]
-    assert [c.content for c in earlier_passages(history, ["s1"], fresh)] == ["new", "old"]
+    fresh = [RetrievedChunk(source_id="s1", source_title="B", content="full page", page_number=3,
+                            relevance_score=1, retrieval_method="vector")]
+    assert [c.page_number for c in earlier_passages(history, ["s1"], fresh)] == [2, 1]
 
 
 def test_old_citations_are_renumbered_to_this_turns_passages():
@@ -418,11 +419,11 @@ def test_old_citations_are_renumbered_to_this_turns_passages():
         "role": "assistant",
         "content": "One [2]. Two [1, 2]. Three [3].",
         "citations": [
-            {"number": 1, "source_id": "s", "content": "a"},
-            {"number": 2, "source_id": "s", "content": "b"},
+            {"number": 1, "source_id": "s", "source_title": "Bio", "content": "a", "page_number": 5},
+            {"number": 2, "source_id": "s", "source_title": "Bio", "content": "b", "page_number": 6},
         ],
     }
-    assert renumber(message, {("s", "b"): 7}) == "One [7]. Two [7]. Three."
+    assert renumber(message, {("s", 6): 7}) == "One [7]. Two (seen earlier: Bio, p.5) [7]. Three."
     assert renumber({"role": "user", "content": "what is a[1]?"}, {}) == "what is a[1]?"
 
 
@@ -431,6 +432,28 @@ def test_chat_notes_mention_hidden_messages_and_removed_books():
 
     cited = {"role": "assistant", "content": "a", "citations": [{"source_id": "gone", "source_title": "Bio"}]}
     assert chat_notes([cited], ["gone"], []) == ""
-    assert chat_notes([cited], ["new-id"], [MagicMock(source_title="Bio")]) == ""
+    assert "uploaded again: Bio" in chat_notes([cited], ["new-id"], [MagicMock(source_title="Bio")])
     assert "Bio" in chat_notes([cited], ["other"], [])
     assert "earliest messages are missing" in chat_notes([cited] * MAX_HISTORY_MESSAGES, ["gone"], [])
+
+
+async def test_chat_reads_whole_pages_and_the_page_after(monkeypatch):
+    """A fragment of a page cuts lists and code short; text may also run over to the next page."""
+    from app.agents import grounded_chat
+    from app.models.schemas import RetrievedChunk
+
+    async def pages(ranges):
+        book = {4: "page four", 5: "page five"}
+        return [{"source_id": "s", "page_number": r["start"], "text": book[r["start"]]}
+                for r in json.loads(ranges) if r["start"] in book]
+
+    def hit(page, content):
+        return RetrievedChunk(source_id="s", source_title="B", content=content, page_number=page,
+                              relevance_score=1, retrieval_method="vector")
+
+    monkeypatch.setattr(grounded_chat, "session_pages", pages)
+    hits = [hit(4, "frag a"), hit(4, "frag b"), hit(None, "web text"), hit(8, "scan text")]
+    result = await grounded_chat.whole_pages(hits, follow_on=2)
+    assert [(c.page_number, c.content) for c in result] == [
+        (4, "page four"), (5, "page five"), (8, "scan text"), (None, "web text"),
+    ]

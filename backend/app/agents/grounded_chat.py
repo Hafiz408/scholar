@@ -3,6 +3,7 @@ import asyncio
 import json
 import re
 import time
+from itertools import zip_longest
 from weakref import WeakValueDictionary
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
@@ -12,6 +13,7 @@ from app.core.llm_factory import chunk_text, get_llm
 from app.core.logging import get_logger
 from app.models.schemas import RetrievedChunk
 from app.retrieval.hybrid_retriever import retrieve
+from app.retrieval.outline import session_pages
 
 logger = get_logger(__name__)
 
@@ -35,20 +37,60 @@ def format_context(chunks) -> str:
     )
 
 
+def _place(source_id: str, page: int | None, content: str) -> tuple:
+    """What a citation points at: a page of a book, or a passage where there are no pages."""
+    return (source_id, page or content[:MAX_CITED_CHARS])
+
+
+async def whole_pages(chunks: list[RetrievedChunk], follow_on: int = 0) -> list[RetrievedChunk]:
+    """The full pages the passages came from, best first, so lists and code aren't cut short.
+
+    Also adds the page after each of the first ``follow_on`` pages, for text that runs over.
+    """
+    wanted: dict[tuple, RetrievedChunk] = {}
+    for c in chunks:
+        wanted.setdefault(_place(c.source_id, c.page_number, c.content), c)
+    paged = [c for c in wanted.values() if c.page_number]
+    for c in paged[:follow_on]:
+        after = c.model_copy(update={"page_number": c.page_number + 1, "content": ""})
+        wanted.setdefault((c.source_id, after.page_number), after)
+        paged.insert(paged.index(c) + 1, wanted[(c.source_id, after.page_number)])
+    paged = list({(c.source_id, c.page_number): c for c in paged}.values())
+    ranges = [{"source_id": c.source_id, "start": c.page_number, "end": c.page_number} for c in paged]
+    texts = {(p["source_id"], p["page_number"]): p["text"] for p in await session_pages(json.dumps(ranges))}
+    ordered = paged + [c for c in wanted.values() if not c.page_number]
+    full = [c.model_copy(update={"content": texts.get((c.source_id, c.page_number)) or c.content}) for c in ordered]
+    return [c for c in full if c.content]
+
+
 def earlier_passages(history: list[dict], source_ids: list[str], fresh: list) -> list[RetrievedChunk]:
     """Passages recent answers cited, newest first, that this turn's search didn't return.
 
     Without them the model sees its old answers but not their evidence, and takes them back.
     """
-    seen = {(c.source_id, c.content[:MAX_CITED_CHARS]) for c in fresh}
+    seen = {_place(c.source_id, c.page_number, c.content) for c in fresh}
     found = []
     for m in reversed(history[-MAX_HISTORY_MESSAGES:]):
         for c in m.get("citations") or []:
-            key = (c["source_id"], c["content"])
-            if c["source_id"] in source_ids and key not in seen:  # its book may be deleted
-                seen.add(key)
+            place = _place(c["source_id"], c.get("page_number"), c["content"])
+            if c["source_id"] in source_ids and place not in seen:  # its book may be deleted
+                seen.add(place)
                 found.append(RetrievedChunk(**{k: v for k, v in c.items() if k != "number"}))
     return found[:MAX_EARLIER_PASSAGES]
+
+
+async def gather_passages(message: str, history: list[dict], source_ids: list[str], top_k: int):
+    """Everything this turn may cite: (passages, the first search's result)."""
+    # A short message may be a follow-up ("and the second one?") that needs the previous
+    # question, or a new topic that the previous question would drown out. Search for both.
+    previous = next((m["content"] for m in reversed(history) if m["role"] == "user"), "")
+    queries = [message]
+    if previous and len(message) < 80:
+        queries.append(f"{previous}\n{message}")
+    found = await asyncio.gather(*(retrieve(q, source_ids, top_k=top_k) for q in queries))
+    hits = [c for turn in zip_longest(*(r.chunks for r in found)) for c in turn if c]
+    fresh = await whole_pages(hits, follow_on=3)
+    return fresh + await whole_pages(earlier_passages(history, source_ids, fresh)), found[0]
 
 
 def chat_notes(history: list[dict], source_ids: list[str], chunks: list) -> str:
@@ -61,12 +103,18 @@ def chat_notes(history: list[dict], source_ids: list[str], chunks: list) -> str:
         )
     removed = {
         c["source_title"] for m in history for c in m.get("citations") or [] if c["source_id"] not in source_ids
-    } - {c.source_title for c in chunks}  # uploaded again
-    if removed:
+    }
+    back = removed & {c.source_title for c in chunks}
+    if back:
         notes += (
-            f"\nThe student has since removed these books: {', '.join(sorted(removed))}. Earlier answers from them "
-            "were right at the time, so don't call them wrong. If asked, say the book was removed and you can no "
-            "longer check it. Don't give its facts as coming from the current materials.\n"
+            f"\nDuring this chat the student removed and later uploaded again: {', '.join(sorted(back))}. "
+            "Anything said about them being removed was true then.\n"
+        )
+    if removed - back:
+        notes += (
+            f"\nThe student has since removed these books: {', '.join(sorted(removed - back))}. Earlier answers "
+            "from them were right at the time, so don't call them wrong. If asked, say the book was removed and "
+            "you can no longer check it. Don't give its facts as coming from the current materials.\n"
         )
     return notes
 
@@ -74,15 +122,22 @@ def chat_notes(history: list[dict], source_ids: list[str], chunks: list) -> str:
 def renumber(message: dict, numbers: dict) -> str:
     """An old message with its citations pointing at this turn's passages.
 
-    Passages no longer shown lose their number. Seeing cited answers also keeps the model citing.
+    A passage no longer shown is named instead, so the model knows the claim had a source.
+    Seeing cited answers also keeps the model citing.
     """
     if message["role"] == "user":
         return message["content"]  # brackets here are the student's own, such as a[1]
-    keys = {c["number"]: (c["source_id"], c["content"]) for c in message.get("citations") or []}
+    cited = {c["number"]: c for c in message.get("citations") or []}
 
     def swap(match) -> str:
-        now = [numbers.get(keys.get(int(n))) for n in re.findall(r"\d+", match[1])]
-        return "".join(f" [{n}]" for n in now if n)
+        marks = []
+        for c in (cited.get(int(n)) for n in re.findall(r"\d+", match[1])):
+            if c and (now := numbers.get(_place(c["source_id"], c.get("page_number"), c["content"]))):
+                marks.append(f" [{now}]")
+            elif c:
+                page = f", p.{c['page_number']}" if c.get("page_number") else ""
+                marks.append(f" (seen earlier: {c.get('source_title')}{page})")
+        return "".join(marks)
 
     return CITATION.sub(swap, message["content"]) or "…"
 
@@ -139,17 +194,10 @@ async def stream_grounded_chat(
         # Save the question first so a turn the user abandons still shows up in the thread.
         await save_messages(checkpointer, thread_id, messages)
 
-        # A short message may be a follow-up ("and the second one?") that needs the previous
-        # question, or a new topic that the previous question would drown out. Search for both.
-        previous = next((m["content"] for m in reversed(history) if m["role"] == "user"), "")
-        queries = [message]
-        if previous and len(message) < 80:
-            queries.append(f"{previous}\n{message}")
-        found = await asyncio.gather(*(retrieve(q, source_ids, top_k=top_k) for q in queries))
-        retrieval = found[0]
-        fresh = list({(c.source_id, c.content): c for r in found for c in r.chunks}.values())
-        chunks = fresh + earlier_passages(history, source_ids, fresh)
-        numbers = {(c.source_id, c.content[:MAX_CITED_CHARS]): i for i, c in enumerate(chunks, 1)}
+        chunks, retrieval = await gather_passages(message, history, source_ids, top_k)
+        numbers: dict[tuple, int] = {}
+        for i, c in enumerate(chunks, 1):
+            numbers.setdefault(_place(c.source_id, c.page_number, c.content), i)
 
         prompt = [
             {

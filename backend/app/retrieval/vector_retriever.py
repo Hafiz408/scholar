@@ -40,19 +40,21 @@ _VECTOR_SEARCH_SQL = """
 
 # Passages sharing the question's rarest words. Embeddings blur names and technical terms,
 # but a word (or combination of words) found in only a few passages is strong evidence.
+# Dots become spaces, or Postgres would index a name like Heap.replace as one word.
 _KEYWORD_SQL = """
     WITH chunks AS (
         SELECT source_id, source_title, content, page_number,
-               to_tsvector('english', content) AS words
+               to_tsvector('english', replace(content, '.', ' ')) AS words,
+               embedding <=> %s AS distance
         FROM knowledge_chunks WHERE source_id = ANY(%s)
     ), hits AS (
         SELECT term, chunks.*, count(*) OVER (PARTITION BY term) AS uses
-        FROM unnest(tsvector_to_array(to_tsvector('english', %s))) AS term
+        FROM unnest(tsvector_to_array(to_tsvector('english', replace(%s, '.', ' ')))) AS term
         JOIN chunks ON words @@ quote_literal(term)::tsquery
     )
     SELECT source_id, source_title, content, page_number, 0.9
-    FROM hits GROUP BY source_id, source_title, content, page_number
-    ORDER BY sum(1.0 / uses) DESC LIMIT 8
+    FROM hits GROUP BY source_id, source_title, content, page_number, distance
+    ORDER BY sum(1.0 / uses) DESC, distance LIMIT 8
 """
 
 
@@ -87,10 +89,11 @@ def _vector_search_sync(keywords: str, query_embedding: list, source_ids: list, 
     register_vector(conn)
     try:
         with conn.cursor() as cur:
-            cur.execute(_KEYWORD_SQL, (source_ids, keywords))
+            vector = np.array(query_embedding)
+            cur.execute(_KEYWORD_SQL, (vector, source_ids, keywords))
             rows = cur.fetchall()
             cur.execute(
-                _VECTOR_SEARCH_SQL, (np.array(query_embedding), source_ids, top_k, top_k + 8)
+                _VECTOR_SEARCH_SQL, (vector, source_ids, top_k, top_k + 8)
             )
             rows += cur.fetchall()
     finally:

@@ -134,6 +134,8 @@ async def retrieve(
     else:
         decision = await classify_query(query, source_ids)
         strategy, key_terms = decision.strategy, decision.key_terms
+        if strategy == "pageindex":
+            strategy = "hybrid"  # an outline can miss "Exercise 7", which a word search finds
     keywords = " ".join(key_terms)
 
     chunks: list[RetrievedChunk] = []

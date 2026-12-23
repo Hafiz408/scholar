@@ -58,7 +58,7 @@ A lightweight classifier picks the strategy per query. One structured-output cal
 
 | Query type | Strategy | Example |
 |-----------|----------|---------|
-| Structural / navigational | `pageindex` | "What does the unit on climate change cover?" |
+| Structural / navigational | `pageindex`, run together with vector search | "What does the unit on climate change cover?" |
 | Factual / semantic | `vector` | "Define genetic diversity." |
 | Mixed | `hybrid` | "How does Unit III define water scarcity and how does it relate to agriculture?" |
 | No tree available | `vector` (fallback) | any query on a vector-only source |
