@@ -430,6 +430,7 @@ def test_chat_notes_mention_hidden_messages_and_removed_books():
     from app.agents.grounded_chat import MAX_HISTORY_MESSAGES, chat_notes
 
     cited = {"role": "assistant", "content": "a", "citations": [{"source_id": "gone", "source_title": "Bio"}]}
-    assert chat_notes([cited], ["gone"]) == ""
-    assert "Bio" in chat_notes([cited], ["other"])
-    assert "earliest messages are missing" in chat_notes([cited] * MAX_HISTORY_MESSAGES, ["gone"])
+    assert chat_notes([cited], ["gone"], []) == ""
+    assert chat_notes([cited], ["new-id"], [MagicMock(source_title="Bio")]) == ""
+    assert "Bio" in chat_notes([cited], ["other"], [])
+    assert "earliest messages are missing" in chat_notes([cited] * MAX_HISTORY_MESSAGES, ["gone"], [])

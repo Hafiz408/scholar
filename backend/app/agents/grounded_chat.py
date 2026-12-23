@@ -51,7 +51,7 @@ def earlier_passages(history: list[dict], source_ids: list[str], fresh: list) ->
     return found[:MAX_EARLIER_PASSAGES]
 
 
-def chat_notes(history: list[dict], source_ids: list[str]) -> str:
+def chat_notes(history: list[dict], source_ids: list[str], chunks: list) -> str:
     """What the model can't see about this chat, so it doesn't deny or disown what it said."""
     notes = ""
     if len(history) >= MAX_HISTORY_MESSAGES:
@@ -61,7 +61,7 @@ def chat_notes(history: list[dict], source_ids: list[str]) -> str:
         )
     removed = {
         c["source_title"] for m in history for c in m.get("citations") or [] if c["source_id"] not in source_ids
-    }
+    } - {c.source_title for c in chunks}  # uploaded again
     if removed:
         notes += (
             f"\nThe student has since removed these books: {', '.join(sorted(removed))}. Earlier answers from them "
@@ -155,7 +155,7 @@ async def stream_grounded_chat(
             {
                 "role": "system",
                 "content": CHAT_SYSTEM_PROMPT.format(context=format_context(chunks))
-                + chat_notes(history, source_ids),
+                + chat_notes(history, source_ids, chunks),
             },
             *(
                 {"role": m["role"], "content": renumber(m, numbers)}
