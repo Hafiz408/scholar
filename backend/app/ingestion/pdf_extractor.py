@@ -13,7 +13,7 @@ def extract_pdf(file_path: str, first: int = 1, last: int | None = None) -> tupl
             raise ValueError("not a readable PDF")
         for number in range(first, min(last or len(pdf), len(pdf)) + 1):
             page = pdf[number - 1]
-            text = page.get_text(sort=True).replace("\x00", "")
+            text = page.get_text().replace("\x00", "")
             if text.strip():
                 pages.append({
                     "page_number": number,

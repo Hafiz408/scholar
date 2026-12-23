@@ -3,10 +3,11 @@ import random
 import uuid
 from pydantic import BaseModel
 from app.core.llm_factory import get_structured_llm
-from app.agents.prompts import QUIZ_SYSTEM_PROMPT
+from app.agents.prompts import ANSWER_CHECK_PROMPT, QUIZ_SYSTEM_PROMPT
 
 
 MAX_NOTES_CHARS = 24_000
+QUIZ_QUESTIONS = 5
 
 
 class QuizQuestion(BaseModel):
@@ -50,6 +51,48 @@ def finalize_questions(questions: list) -> list:
     return valid
 
 
+class CheckedAnswers(BaseModel):
+    answers: list[int]
+
+
+_check_chain = get_structured_llm(CheckedAnswers)
+
+
+async def pick_questions(questions: list, text: str, count: int) -> list:
+    """Keep the best ``count`` questions whose answer a second, independent pass agrees with.
+
+    A wrong answer key teaches the student something false, so doubtful questions are dropped.
+    Models also tend to make the correct option the longest, so only a few such questions
+    are kept.
+    """
+    questions = finalize_questions(questions)
+    if not questions:
+        return []
+    listing = "\n\n".join(
+        f"{i}. {q.question}\n" + "\n".join(f"  [{n}] {o}" for n, o in enumerate(q.options))
+        for i, q in enumerate(questions, 1)
+    )
+    checked = await asyncio.to_thread(
+        _check_chain.invoke,
+        [
+            {"role": "system", "content": ANSWER_CHECK_PROMPT},
+            {"role": "user", "content": f"Text:\n{text}\n\nQuestions:\n{listing}"},
+        ],
+    )
+    agreed = [q for q, answer in zip(questions, checked.answers) if answer == q.correct_index]
+
+    def longest_is_correct(q) -> bool:
+        return max(range(4), key=lambda n: len(q.options[n])) == q.correct_index
+
+    # One in five, about what chance gives; always avoiding it would be a pattern too.
+    fair = [q for q in agreed if not longest_is_correct(q)]
+    giveaways = [q for q in agreed if longest_is_correct(q)]
+    quota = max(1, count // 5)
+    picked = (fair[: count - quota] + giveaways[:quota] + fair[count - quota :] + giveaways[quota:])[:count]
+    random.shuffle(picked)
+    return picked
+
+
 def _make_quiz_chain():
     return get_structured_llm(QuizOutput, temperature=0.3)
 
@@ -65,7 +108,7 @@ async def generate_quiz(
 ) -> list[QuizQuestion]:
     """Generate 5 MCQ questions grounded in session notes via structured output."""
     messages = [
-        {"role": "system", "content": QUIZ_SYSTEM_PROMPT.format(level=level)},
+        {"role": "system", "content": QUIZ_SYSTEM_PROMPT.format(level=level, count=QUIZ_QUESTIONS + 3)},
         {
             "role": "user",
             "content": (
@@ -75,7 +118,7 @@ async def generate_quiz(
         },
     ]
     result = await asyncio.to_thread(_quiz_chain.invoke, messages)
-    return finalize_questions(result.questions)
+    return await pick_questions(result.questions, notes_markdown[:MAX_NOTES_CHARS], QUIZ_QUESTIONS)
 
 
 def evaluate_quiz(

@@ -6,6 +6,8 @@ For each session provide:
 - topic: specific subtopic to cover in this session
 - estimated_minutes: realistic study time (30-90 minutes)
 - focus_chapters: list of chapter/section names relevant to this session
+- pages: the page ranges this session teaches, using the book numbers and pages in the outline.
+  Cover every relevant page across the plan. Leave empty for sources without page numbers
 
 You are shown what each book contains. Follow it:
 - Cover the parts of the books that fit the student's topic, in a sensible learning order, without leaving gaps
@@ -25,7 +27,9 @@ RULES:
 - End each bullet or paragraph with its source: (Source: [book title], p.[page]). Leave out the page if none is given
 - Never mention "the context"; write as notes about the subject
 - Use headers (##), bullet points, and code blocks where appropriate
-- If context is insufficient for a claim, write "[Source needed]"
+- Work through the context page by page to the very last page. Cover every important point that belongs to the topic,
+  including every item in lists of types, methods and steps. Be brief on each point so that all of them fit
+- If the context doesn't support a claim, leave the claim out. Never write placeholders or say what is missing
 """
 
 CHAT_SYSTEM_PROMPT = """You are a study assistant. Answer the student's question using ONLY the context provided below.
@@ -39,19 +43,21 @@ RULES:
 - After each fact, cite the passage it came from by its number, like [2]. Use only numbers listed above
 - If you decline because the answer isn't there, cite nothing
 - Never mention "the context" or "passages" to the student; say "your study materials"
+- Add nothing the text doesn't state: don't expand abbreviations, explain causes or guess what else the book contains
 - Be concise and focused on the student's specific question
 """
 
 QUIZ_SYSTEM_PROMPT = """You are an expert quiz generator for {level} level students.
-Generate exactly 5 multiple-choice questions based on the provided notes.
+Generate exactly {count} multiple-choice questions based on the provided notes.
 
 RULES:
 - Each question must have exactly 4 different options
-- Make all four options similar in length and detail, so the correct one doesn't stand out
+- Keep the correct option short: at most 12 words, with no extra qualifications
+- Make at least two wrong options as long as or longer than the correct one, with equally specific detail
 - Don't refer to options by letter or position; their order will change
 - One option must be unambiguously correct
 - Distractors must be plausible but clearly wrong
-- Include a clear explanation for the correct answer
+- Include a clear explanation for the correct answer. Give a cause only if the notes give it
 - Questions must test understanding of the subject, not memorization of exact phrasing.
   Don't write "according to the notes"
 - Base ALL questions strictly on the provided notes content
@@ -88,8 +94,15 @@ grounded ONLY in the provided context.
 RULES:
 - Each question must have exactly 4 different options, with one unambiguously correct
 - Check that every part of the correct option answers the question as asked
-- Make all four options similar in length and detail, so the correct one doesn't stand out
+- Keep the correct option short: at most 12 words, with no extra qualifications
+- Make at least two wrong options as long as or longer than the correct one, with equally specific detail
 - Don't refer to options by letter or position; their order will change
+- Ask about this session's topic only, and ask each fact once
 - Test understanding of the subject. Don't mention "the context", chapters, pages or the syllabus
 - Include a clear explanation for the correct answer
+"""
+
+ANSWER_CHECK_PROMPT = """Answer each multiple-choice question using ONLY the text provided.
+For each question give the position (0-3) of the one correct option.
+Give -1 if no option is correct, if more than one is, or if the text doesn't settle it.
 """

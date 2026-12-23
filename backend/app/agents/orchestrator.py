@@ -71,6 +71,11 @@ async def create_goal_with_plan(
                     title=sess.title,
                     topic=sess.topic,
                     estimated_minutes=sess.estimated_minutes,
+                    pages=json.dumps([
+                        {"source_id": source_ids[p.book - 1], "start": p.start, "end": p.end}
+                        for p in sess.pages
+                        if 1 <= p.book <= len(source_ids)
+                    ]),
                     status="pending",
                     created_at=_now(),
                 )

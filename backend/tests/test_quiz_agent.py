@@ -109,3 +109,35 @@ def test_finalize_shuffles_options_but_keeps_the_answer():
     assert {q.correct_index for q in done} == {0, 1, 2, 3}
     assert len({q.id for q in done}) == 200
     assert finalize_questions([question(["a", "a", "b", "c"]), question(["a", "b"])]) == []
+
+
+@pytest.mark.real_answer_check
+@pytest.mark.asyncio
+async def test_disputed_answers_are_dropped_and_giveaways_are_limited():
+    """A wrong answer key misleads students, and an always-longest answer lets them guess."""
+    from unittest.mock import MagicMock, patch
+
+    from app.agents import quiz_agent
+    from app.agents.quiz_agent import CheckedAnswers, QuizQuestion
+
+    def question(name, options):
+        return QuizQuestion(id="x", question=name, options=options, correct_index=0, explanation="")
+
+    def check(messages):
+        # Agrees with everything except the question named "wrong key".
+        listing = messages[1]["content"].split("Questions:")[1]
+        answers = []
+        for block in listing.strip().split("\n\n"):
+            right = next(i for i, line in enumerate(block.split("\n")[1:]) if "right" in line)
+            answers.append(-1 if "wrong key" in block else right)
+        return CheckedAnswers(answers=answers)
+
+    questions = [
+        question("giveaway", ["right and by far the longest option here", "a", "b", "c"]),
+        question("wrong key", ["right", "a longer one", "b", "c"]),
+        *[question(f"fair {n}", ["right", "a longer one", "b", "c"]) for n in range(4)],
+        question("second giveaway", ["right and also far too long here", "a", "b", "c"]),
+    ]
+    with patch.object(quiz_agent, "_check_chain", MagicMock(invoke=check)):
+        kept = await quiz_agent.pick_questions(questions, "text", 5)
+    assert sorted(q.question for q in kept) == ["fair 0", "fair 1", "fair 2", "fair 3", "giveaway"]

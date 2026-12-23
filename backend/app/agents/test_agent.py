@@ -3,8 +3,9 @@ from app.core.logging import get_logger
 
 from pydantic import BaseModel
 
+from app.agents.note_generator import covered_elsewhere
 from app.agents.prompts import TEST_SYSTEM_PROMPT
-from app.agents.quiz_agent import finalize_questions
+from app.agents.quiz_agent import pick_questions
 from app.core.llm_factory import get_structured_llm
 from app.retrieval.hybrid_retriever import retrieve
 
@@ -30,23 +31,25 @@ class TestOutput(BaseModel):
 _test_chain = get_structured_llm(TestOutput, temperature=0.3)
 
 
-async def _session_questions(session: dict, count: int, source_ids: list[str]) -> list[TestQuestion]:
+async def _session_questions(
+    session: dict, count: int, source_ids: list[str], other_topics: list[str]
+) -> list[TestQuestion]:
     """Generate questions for one session; an empty list if its generation fails."""
     try:
         retrieval = await retrieve(query=session["topic"], source_ids=source_ids, top_k=4)
         context = "\n\n".join(c.content for c in retrieval.chunks)
         messages = [
-            {"role": "system", "content": TEST_SYSTEM_PROMPT.format(count=count)},
+            {"role": "system", "content": TEST_SYSTEM_PROMPT.format(count=count + 2)},
             {
                 "role": "user",
-                "content": f"Session topic: {session['topic']}\n\nContext:\n{context[:8000]}",
+                "content": f"Session topic: {session['topic']}\n\n{covered_elsewhere(other_topics)}Context:\n{context[:8000]}",
             },
         ]
         result = await asyncio.to_thread(_test_chain.invoke, messages)
+        questions = await pick_questions(result.questions, context[:8000], count)
     except Exception:
         logger.exception("Test questions failed for session %d", session["session_number"])
         return []
-    questions = finalize_questions(result.questions)[:count]
     for q in questions:
         q.session_number = session["session_number"]
     return questions
@@ -66,7 +69,8 @@ async def generate_test(sessions: list[dict], source_ids: list[str]) -> list[Tes
 
     async def limited(session: dict) -> list[TestQuestion]:
         async with slots:
-            return await _session_questions(session, count, source_ids)
+            others = [s["topic"] for s in sessions if s is not session]
+            return await _session_questions(session, count, source_ids, others)
 
     results = await asyncio.gather(*(limited(s) for s in sessions))
     return [q for questions in results for q in questions]

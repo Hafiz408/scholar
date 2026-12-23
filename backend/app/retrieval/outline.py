@@ -1,12 +1,19 @@
 """A compact view of what a book contains, so plans follow the book and not just its title."""
+import asyncio
+import json
+from pathlib import Path
+
 from sqlalchemy import select
 
+from app.config import settings
 from app.core.database import get_session
+from app.ingestion.pdf_extractor import extract_pdf
 from app.models.db_models import KnowledgeChunk, KnowledgeSource
 from app.retrieval.pageindex_retriever import load_sections
 
 MAX_OUTLINE_CHARS = 24_000
 MAX_SAMPLES = 80
+MAX_SESSION_CHARS = 40_000
 
 
 async def _sampled_pages(session, source_id: str) -> list[str]:
@@ -31,11 +38,28 @@ async def books_outline(source_ids: list[str]) -> str:
         sources = (
             await session.execute(select(KnowledgeSource).where(KnowledgeSource.id.in_(source_ids)))
         ).scalars().all()
-        for source in sources:
+        sources = sorted(sources, key=lambda s: source_ids.index(s.id))
+        for number, source in enumerate(sources, 1):
             lines = [
                 f"p.{s['start_index']}-{s['end_index']}: {s['title']}. {s['summary'][:150]}"
                 for s in load_sections(source.pageindex_doc_id)
             ] or await _sampled_pages(session, source.id)
             text = "\n".join(lines)[: MAX_OUTLINE_CHARS // len(sources)]
-            parts.append(f"## {source.title} ({source.page_count} pages)\n{text}")
+            parts.append(f"## Book {number}: {source.title} ({source.page_count} pages)\n{text}")
     return "\n\n".join(parts)
+
+
+async def session_pages(pages_json: str | None) -> list[dict]:
+    """Text of the book pages planned for a session: [{"source_id", "page_number", "text"}]."""
+    found, size = [], 0
+    for part in json.loads(pages_json or "[]"):
+        pdf = Path(settings.upload_dir) / f"{part['source_id']}.pdf"
+        if not pdf.exists():
+            continue
+        pages, _ = await asyncio.to_thread(extract_pdf, str(pdf), max(1, part["start"]), part["end"])
+        for page in pages:
+            size += len(page["text"])
+            if size > MAX_SESSION_CHARS:
+                return found
+            found.append({"source_id": part["source_id"], **page})
+    return found

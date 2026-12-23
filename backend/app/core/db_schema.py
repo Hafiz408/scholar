@@ -78,6 +78,6 @@ async def init_orm_models() -> None:
         await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         await conn.run_sync(Base.metadata.create_all)
         # create_all doesn't alter existing tables.
-        # ponytail: two additive columns; use Alembic once a change isn't purely additive
-        for column in ("knowledge_sources ADD COLUMN IF NOT EXISTS error", "study_sessions ADD COLUMN IF NOT EXISTS followup_for"):
+        # ponytail: a few additive columns; use Alembic once a change isn't purely additive
+        for column in ("knowledge_sources ADD COLUMN IF NOT EXISTS error", "study_sessions ADD COLUMN IF NOT EXISTS followup_for", "study_sessions ADD COLUMN IF NOT EXISTS pages"):
             await conn.execute(text(f"ALTER TABLE {column} TEXT"))

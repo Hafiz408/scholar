@@ -3,6 +3,7 @@ import asyncio
 import json
 import re
 import time
+from weakref import WeakValueDictionary
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
@@ -15,6 +16,7 @@ logger = get_logger(__name__)
 
 # ponytail: fixed window, summarise older turns if long threads lose important context
 MAX_HISTORY_MESSAGES = 20
+_thread_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 CITATION = re.compile(r"\s?\[(\d+(?:\s*,\s*\d+)*)\]")
 
 
@@ -72,6 +74,10 @@ async def stream_grounded_chat(
     top_k: int,
 ):
     """Yield SSE token/citations/done events for one grounded, remembered chat turn."""
+    # Each turn rewrites the whole thread, so overlapping turns would lose messages.
+    # ponytail: in-process locks; use a Postgres advisory lock if several workers run
+    lock = _thread_locks.setdefault(thread_id, asyncio.Lock())
+    await lock.acquire()
     try:
         history = await load_messages(checkpointer, thread_id)
         messages = [*history, {"role": "user", "content": message}]
@@ -108,7 +114,7 @@ async def stream_grounded_chat(
                 "number": i,
                 "source_id": c.source_id,
                 "source_title": c.source_title,
-                "content": c.content[:400] + ("…" if len(c.content) > 400 else ""),
+                "content": c.content[:3000],
                 "page_number": c.page_number,
                 "section_title": c.section_title,
                 "relevance_score": c.relevance_score,
@@ -131,3 +137,5 @@ async def stream_grounded_chat(
     except Exception:
         logger.exception("Chat stream failed for thread %s", thread_id)
         yield sse("error", content="Something went wrong while answering. Please try again.")
+    finally:
+        lock.release()

@@ -132,3 +132,35 @@ def test_deleting_a_thread_removes_its_messages():
             return deleted, await load_messages(cp, thread_id), await repo.get_thread(thread_id)
 
     assert asyncio.run(_run()) == ((True, False), [], None)
+
+
+def test_overlapping_turns_keep_every_message():
+    """Two answers in one thread at once must not overwrite each other."""
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+
+    from app.agents import grounded_chat
+    from app.config import settings
+
+    thread_id = str(uuid.uuid4())
+
+    async def slow_answer(_messages):
+        await asyncio.sleep(0.05)
+        yield MagicMock(content="answer")
+
+    async def turn(cp, text):
+        async for _ in grounded_chat.stream_grounded_chat(text, thread_id, ["s"], cp, top_k=1):
+            pass
+
+    async def _run():
+        found = MagicMock(chunks=[], strategy_used="vector", latency_ms=1)
+        async with AsyncPostgresSaver.from_conn_string(settings.database_url) as cp:
+            await cp.setup()
+            with patch.object(grounded_chat, "retrieve", AsyncMock(return_value=found)), \
+                 patch.object(grounded_chat, "get_llm", return_value=MagicMock(astream=slow_answer)):
+                await asyncio.gather(turn(cp, "one"), turn(cp, "two"))
+            return await grounded_chat.load_messages(cp, thread_id)
+
+    messages = asyncio.run(_run())
+    assert [m["role"] for m in messages] == ["user", "assistant"] * 2

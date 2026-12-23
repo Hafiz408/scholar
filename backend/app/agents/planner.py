@@ -8,12 +8,19 @@ from app.agents.prompts import PLANNER_SYSTEM_PROMPT
 MAX_SESSIONS = 30  # longer plans repeat themselves and take too long to generate
 
 
+class PageRange(BaseModel):
+    book: int  # position in the outline, from 1
+    start: int
+    end: int
+
+
 class SessionPlan(BaseModel):
     session_number: int
     title: str
     topic: str
     estimated_minutes: int
     focus_chapters: list[str]
+    pages: list[PageRange] = []
 
 
 class StudyPlanOutput(BaseModel):

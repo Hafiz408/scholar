@@ -7,9 +7,18 @@ from app.models.db_models import StudySession
 from app.core.llm_factory import chunk_text, get_llm
 from app.agents.prompts import NOTE_SYSTEM_PROMPT
 from app.agents.grounded_chat import format_context
+from app.models.schemas import RetrievedChunk
 from app.retrieval.hybrid_retriever import retrieve
+from app.retrieval.outline import session_pages
 
 logger = get_logger(__name__)
+
+
+def covered_elsewhere(topics: list[str]) -> str:
+    """Tell the model what other sessions teach, so sessions don't repeat each other."""
+    if not topics:
+        return ""
+    return "Other sessions cover these, so leave them out:\n- " + "\n- ".join(topics) + "\n\n"
 
 
 async def stream_notes(
@@ -17,16 +26,35 @@ async def stream_notes(
     topic: str,
     source_ids: list[str],
     level: str,
+    other_topics: list[str],
+    pages: str | None = None,
 ):
     """Async generator yielding SSE-formatted strings for note generation."""
     try:
-        retrieval = await retrieve(topic, source_ids, top_k=8)
-        context = format_context(retrieval.chunks)
+        planned = await session_pages(pages)
+        scope = ""
+        chunks = (await retrieve(topic, source_ids, top_k=8)).chunks
+        titles = {c.source_id: c.source_title for c in chunks}
+        if planned and all(p["source_id"] in titles for p in planned):
+            # Read the planned pages in full; search alone misses parts of a broad topic.
+            seen = {(p["source_id"], p["page_number"]) for p in planned}
+            chunks = [
+                RetrievedChunk(
+                    source_id=p["source_id"], source_title=titles[p["source_id"]], content=p["text"],
+                    page_number=p["page_number"], relevance_score=1, retrieval_method="pageindex",
+                )
+                for p in planned
+            ] + [c for c in chunks if (c.source_id, c.page_number) not in seen]
+            scope = (
+                "This session teaches every page listed first in the context, up to "
+                f"p.{planned[-1]['page_number']}, including parts the topic doesn't name.\n\n"
+            )
+        context = format_context(chunks)
 
         llm = get_llm(temperature=0, streaming=True)
         messages = [
             {"role": "system", "content": NOTE_SYSTEM_PROMPT.format(level=level)},
-            {"role": "user", "content": f"Topic: {topic}\n\nContext:\n{context}"},
+            {"role": "user", "content": f"Topic: {topic}\n\n{covered_elsewhere(other_topics)}{scope}Context:\n{context}"},
         ]
 
         full_notes: list[str] = []

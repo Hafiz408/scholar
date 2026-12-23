@@ -88,6 +88,8 @@ class StudySession(Base):
     quiz_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     notes_markdown: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # JSON list of {source_id, start, end}: the book pages this session teaches.
+    pages: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Set on remedial sessions: the session whose quiz was failed.
     followup_for: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Folded in from a former ALTER TABLE.
