@@ -55,6 +55,8 @@ Generate exactly {count} multiple-choice questions based on the provided notes.
 
 RULES:
 - Each question must have exactly 4 different options
+- Each option makes one short claim. Leave out reasons and second clauses, unless the question asks why;
+  extra words are where false details slip in. Reasons belong in the explanation
 - Write all four options at the same level of detail, with lengths in varied order: across the questions,
   the correct one should be the shortest, a middle one and the longest about equally often
 - Copy code, symbols and numbers exactly as they appear; don't ask about code whose result isn't shown
@@ -100,6 +102,8 @@ grounded ONLY in the provided context.
 RULES:
 - Each question must have exactly 4 different options, with one unambiguously correct
 - Check that every part of the correct option answers the question as asked
+- Each option makes one short claim. Leave out reasons and second clauses, unless the question asks why;
+  extra words are where false details slip in. Reasons belong in the explanation
 - Write all four options at the same level of detail, with lengths in varied order: across the questions,
   the correct one should be the shortest, a middle one and the longest about equally often
 - Copy code, symbols and numbers exactly as they appear; don't ask about code whose result isn't shown

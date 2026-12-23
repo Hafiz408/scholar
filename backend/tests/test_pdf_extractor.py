@@ -51,3 +51,18 @@ def test_drops_printed_page_numbers_but_keeps_numbers_that_are_data(tmp_path):
     ]
     # Neighbours outside the requested range still count.
     assert extract_pdf(str(path), 2, 2)[0][0]["text"].split() == ["Trees"]
+
+
+def test_dot_drawn_as_colon_becomes_a_full_stop():
+    """Old TeX maths fonts encode "." as ":"; only the drawn height tells them apart."""
+    from unittest.mock import MagicMock
+    from app.ingestion.pdf_extractor import _page_text
+
+    text = "val x: int = Heap : top"
+    dot = text.rindex(":")
+    page = MagicMock()
+    textpage = page.get_textpage.return_value
+    textpage.get_text_range.return_value = text
+    textpage.count_chars.return_value = len(text)
+    textpage.get_charbox.side_effect = lambda i: (0, 0, 1.2, 1.2 if i == dot else 5.2)
+    assert _page_text(page) == "val x: int = Heap.top"

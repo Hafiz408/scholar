@@ -20,6 +20,23 @@ def _clean(text: str) -> str:
     return re.sub(r"[\x00-\x08\x0b-\x1f\ufffd\uffff]", "", text)
 
 
+def _page_text(page) -> str:
+    """The page's text, with full stops that old TeX maths fonts encode as colons put right.
+
+    Such a "colon" is drawn as one dot, about as tall as it is wide: Heap.replace, not Heap : replace.
+    """
+    textpage = page.get_textpage()
+    chars = list(textpage.get_text_range())
+    if len(chars) == textpage.count_chars():  # otherwise positions don't line up
+        for i, char in enumerate(chars):
+            if char == ":":
+                left, bottom, right, top = textpage.get_charbox(i)
+                if 0 < top - bottom < 2 * (right - left):
+                    chars[i] = "\x00"
+    text = re.sub(r"(?<=\w) \x00 ?(?=\w)", ".", "".join(chars))
+    return _clean(text.replace("\x00", "."))
+
+
 def _last_number(text: str) -> int | None:
     """The page's last line, if that is only a number."""
     last = text.rstrip().rsplit("\n", 1)[-1].strip()
@@ -47,7 +64,7 @@ def extract_pdf(file_path: str, first: int = 1, last: int | None = None) -> tupl
             end = min(last or total, total)
             # One extra page each side, to recognise printed page numbers.
             texts = {
-                n: _clean(pdf[n - 1].get_textpage().get_text_range())
+                n: _page_text(pdf[n - 1])
                 for n in range(max(1, first - 1), min(end + 1, total) + 1)
             }
             numbers = {n: _last_number(t) for n, t in texts.items()}
