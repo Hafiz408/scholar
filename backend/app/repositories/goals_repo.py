@@ -1,5 +1,5 @@
 """Data access for study goals. Centralizes ORM queries (SQLAlchemy 2.0 async)."""
-from sqlalchemy import case, func, select
+from sqlalchemy import and_, case, func, select
 
 from app.core.database import get_session
 from app.models.db_models import StudyGoal, StudySession, to_dict
@@ -22,7 +22,11 @@ async def list_goals_with_progress() -> list[dict]:
             ).label("completed_sessions"),
         )
         .select_from(StudyGoal)
-        .join(StudySession, StudySession.goal_id == StudyGoal.id, isouter=True)
+        .join(  # follow-ups are optional, so they don't count towards progress
+            StudySession,
+            and_(StudySession.goal_id == StudyGoal.id, StudySession.followup_for.is_(None)),
+            isouter=True,
+        )
         .group_by(StudyGoal.id)
         .order_by(StudyGoal.created_at.desc())
     )

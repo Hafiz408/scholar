@@ -113,7 +113,7 @@ def test_finalize_shuffles_options_but_keeps_the_answer():
 
 @pytest.mark.real_answer_check
 @pytest.mark.asyncio
-async def test_disputed_answers_are_dropped_and_giveaways_are_limited():
+async def test_disputed_answers_are_dropped_and_lengths_are_balanced():
     """A wrong answer key misleads students, and an always-longest answer lets them guess."""
     from unittest.mock import MagicMock, patch
 
@@ -132,12 +132,11 @@ async def test_disputed_answers_are_dropped_and_giveaways_are_limited():
             answers.append(-1 if "wrong key" in block else right)
         return CheckedAnswers(answers=answers)
 
-    questions = [
-        question("giveaway", ["right and by far the longest option here", "a", "b", "c"]),
-        question("wrong key", ["right", "a longer one", "b", "c"]),
-        *[question(f"fair {n}", ["right", "a longer one", "b", "c"]) for n in range(4)],
-        question("second giveaway", ["right and also far too long here", "a", "b", "c"]),
-    ]
+    longest = [question(f"longest {n}", ["right and by far the longest", "a", "b", "c"]) for n in range(4)]
+    shortest = [question(f"shortest {n}", ["right", "a longer one", "b longer one", "c longer one"])
+                for n in range(2)]
+    disputed = question("wrong key", ["right", "a longer one", "b", "c"])
     with patch.object(quiz_agent, "_check_chain", MagicMock(invoke=check)):
-        kept = await quiz_agent.pick_questions(questions, "text", 5)
-    assert sorted(q.question for q in kept) == ["fair 0", "fair 1", "fair 2", "fair 3", "giveaway"]
+        kept = await quiz_agent.pick_questions([*longest, disputed, *shortest], "text", 4)
+    names = [q.question.split()[0] for q in kept]
+    assert sorted(names) == ["longest", "longest", "shortest", "shortest"]

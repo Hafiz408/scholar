@@ -91,3 +91,28 @@ def test_get_goal_plan_still_returns_goal_and_sessions():
     body = res.json()
     assert body["goal"]["id"] == goal_id
     assert len(body["sessions"]) == 3
+
+
+def test_optional_followups_do_not_count_towards_progress():
+    """A student who failed one quiz must not see their finish line move."""
+    import asyncio
+    import uuid
+
+    from app.core.database import get_session
+    from app.models.db_models import StudyGoal, StudySession
+    from app.repositories.goals_repo import list_goals_with_progress
+
+    goal_id, first = str(uuid.uuid4()), str(uuid.uuid4())
+
+    async def _run():
+        async with get_session() as session:
+            session.add(StudyGoal(id=goal_id, title="t", status="active"))
+            await session.flush()
+            session.add(StudySession(id=first, goal_id=goal_id, session_number=1, status="complete"))
+            session.add(StudySession(id=str(uuid.uuid4()), goal_id=goal_id, session_number=2,
+                                     status="pending", followup_for=first))
+            await session.commit()
+        return next(g for g in await list_goals_with_progress() if g["id"] == goal_id)
+
+    goal = asyncio.run(_run())
+    assert (goal["completed_sessions"], goal["total_sessions"]) == (1, 1)

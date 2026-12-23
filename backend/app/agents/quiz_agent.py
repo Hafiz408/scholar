@@ -1,6 +1,7 @@
 import asyncio
 import random
 import uuid
+from itertools import zip_longest
 from pydantic import BaseModel
 from app.core.llm_factory import get_structured_llm
 from app.agents.prompts import ANSWER_CHECK_PROMPT, QUIZ_SYSTEM_PROMPT
@@ -62,8 +63,7 @@ async def pick_questions(questions: list, text: str, count: int) -> list:
     """Keep the best ``count`` questions whose answer a second, independent pass agrees with.
 
     A wrong answer key teaches the student something false, so doubtful questions are dropped.
-    Models also tend to make the correct option the longest, so only a few such questions
-    are kept.
+    Models also give the correct option a typical length, which students can spot.
     """
     questions = finalize_questions(questions)
     if not questions:
@@ -81,16 +81,16 @@ async def pick_questions(questions: list, text: str, count: int) -> list:
     )
     agreed = [q for q, answer in zip(questions, checked.answers) if answer == q.correct_index]
 
-    def longest_is_correct(q) -> bool:
-        return max(range(4), key=lambda n: len(q.options[n])) == q.correct_index
-
-    # One in five, about what chance gives; always avoiding it would be a pattern too.
-    fair = [q for q in agreed if not longest_is_correct(q)]
-    giveaways = [q for q in agreed if longest_is_correct(q)]
-    quota = max(1, count // 5)
-    picked = (fair[: count - quota] + giveaways[:quota] + fair[count - quota :] + giveaways[quota:])[:count]
-    random.shuffle(picked)
-    return picked
+    # Take turns between questions whose answer is the shortest, second, third and longest
+    # option, so that no length is a better guess than another.
+    by_rank: list[list] = [[], [], [], []]
+    for q in agreed:
+        lengths = sorted(range(4), key=lambda n: len(q.options[n]))
+        by_rank[lengths.index(q.correct_index)].append(q)
+    random.shuffle(by_rank)
+    turns = [q for group in zip_longest(*by_rank) for q in group if q is not None][:count]
+    random.shuffle(turns)
+    return turns
 
 
 def _make_quiz_chain():

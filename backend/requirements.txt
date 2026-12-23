@@ -14,6 +14,7 @@ langgraph-checkpoint-postgres==2.0.7
 openai>=1.58,<2
 litellm  # imported by PageIndex; its calls are replaced in pageindex_builder.py
 pymupdf>=1.26.0
+pypdfium2>=4.30,<6
 PyPDF2>=3.0.1
 pyyaml>=6.0.1
 trafilatura==1.12.0

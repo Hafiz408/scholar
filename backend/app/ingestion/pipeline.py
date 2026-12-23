@@ -1,6 +1,5 @@
 import asyncio
 
-import pymupdf
 from sqlalchemy import select, update
 
 from app.core.database import get_session
@@ -35,7 +34,7 @@ async def _extract(file_path: str | None, url: str | None, title: str):
         )
     try:
         pages, meta = await asyncio.to_thread(extract_pdf, file_path)
-    except (pymupdf.FileDataError, pymupdf.EmptyFileError, ValueError) as exc:
+    except ValueError as exc:
         raise IngestionError(
             "This file could not be opened. It may be damaged or password protected."
         ) from exc

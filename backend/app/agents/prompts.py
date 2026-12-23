@@ -52,8 +52,9 @@ Generate exactly {count} multiple-choice questions based on the provided notes.
 
 RULES:
 - Each question must have exactly 4 different options
-- Keep the correct option short: at most 12 words, with no extra qualifications
-- Make at least two wrong options as long as or longer than the correct one, with equally specific detail
+- Write all four options at the same level of detail, with lengths in varied order: across the questions,
+  the correct one should be the shortest, a middle one and the longest about equally often
+- Copy code, symbols and numbers exactly as they appear; don't ask about code whose result isn't shown
 - Don't refer to options by letter or position; their order will change
 - One option must be unambiguously correct
 - Distractors must be plausible but clearly wrong
@@ -61,6 +62,8 @@ RULES:
 - Questions must test understanding of the subject, not memorization of exact phrasing.
   Don't write "according to the notes"
 - Base ALL questions strictly on the provided notes content
+- Spread the questions evenly over the notes from start to end; never ask about the same fact twice
+- Each option must be the kind of thing asked for: "which stage" needs stage names, "how long" needs times
 """
 
 PAGEINDEX_TREE_SEARCH_PROMPT = """You are a document navigator. Given a document's hierarchical outline and a user query, identify the most relevant section IDs.
@@ -94,8 +97,9 @@ grounded ONLY in the provided context.
 RULES:
 - Each question must have exactly 4 different options, with one unambiguously correct
 - Check that every part of the correct option answers the question as asked
-- Keep the correct option short: at most 12 words, with no extra qualifications
-- Make at least two wrong options as long as or longer than the correct one, with equally specific detail
+- Write all four options at the same level of detail, with lengths in varied order: across the questions,
+  the correct one should be the shortest, a middle one and the longest about equally often
+- Copy code, symbols and numbers exactly as they appear; don't ask about code whose result isn't shown
 - Don't refer to options by letter or position; their order will change
 - Ask about this session's topic only, and ask each fact once
 - Test understanding of the subject. Don't mention "the context", chapters, pages or the syllabus
@@ -104,5 +108,5 @@ RULES:
 
 ANSWER_CHECK_PROMPT = """Answer each multiple-choice question using ONLY the text provided.
 For each question give the position (0-3) of the one correct option.
-Give -1 if no option is correct, if more than one is, or if the text doesn't settle it.
+Give -1 if the options aren't the kind of thing the question asks for, if no option is correct, if more than one is, or if the text doesn't settle it.
 """

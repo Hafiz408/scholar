@@ -74,7 +74,7 @@ async def generate_final_test(goal_id: str) -> list[TestQuestionPublic]:
         # Guard 2: goal must have at least one session
         total_count = (
             await session.execute(
-                select(func.count()).select_from(StudySession).where(StudySession.goal_id == goal_id)
+                select(func.count()).select_from(StudySession).where(StudySession.goal_id == goal_id, StudySession.followup_for.is_(None))
             )
         ).scalar_one()
 
@@ -86,7 +86,7 @@ async def generate_final_test(goal_id: str) -> list[TestQuestionPublic]:
             await session.execute(
                 select(func.count())
                 .select_from(StudySession)
-                .where(StudySession.goal_id == goal_id, StudySession.status != "complete")
+                .where(StudySession.goal_id == goal_id, StudySession.followup_for.is_(None), StudySession.status != "complete")
             )
         ).scalar_one()
 
@@ -100,7 +100,7 @@ async def generate_final_test(goal_id: str) -> list[TestQuestionPublic]:
         session_rows = (
             await session.execute(
                 select(StudySession)
-                .where(StudySession.goal_id == goal_id)
+                .where(StudySession.goal_id == goal_id, StudySession.followup_for.is_(None))
                 .order_by(StudySession.session_number)
             )
         ).scalars().all()

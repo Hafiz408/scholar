@@ -20,5 +20,11 @@ def test_keeps_short_pages_and_skips_empty_ones(tmp_path):
 def test_non_pdf_is_rejected(tmp_path):
     path = tmp_path / "fake.pdf"
     path.write_text("<html>not a pdf</html>")
-    with pytest.raises((ValueError, pymupdf.FileDataError)):
+    with pytest.raises(ValueError):
         extract_pdf(str(path))
+
+
+def test_clean_joins_hyphenated_words_and_drops_control_characters():
+    from app.ingestion.pdf_extractor import _clean
+
+    assert _clean("photo\ufffe\r\nsynthesis in\x01 1989\r\nis") == "photosynthesis in 1989\nis"
