@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { focusSoon } from '@/lib/focus'
 import type { StudySession } from '@/types'
 
 interface AdaptiveAlertProps {
@@ -26,8 +27,11 @@ export default function AdaptiveAlert({ session, onDismiss }: AdaptiveAlertProps
         )}
       </div>
       <button
-        onClick={onDismiss}
-        className="text-amber-600 hover:text-amber-800 text-lg leading-none flex-shrink-0 mt-0.5"
+        onClick={() => {
+          onDismiss()
+          focusSoon('main')
+        }}
+        className="-mr-2 px-2 py-1 text-amber-600 hover:text-amber-800 text-lg leading-none flex-shrink-0 mt-0.5"
         aria-label="Dismiss"
       >
         &times;

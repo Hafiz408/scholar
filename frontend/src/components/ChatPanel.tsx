@@ -15,7 +15,7 @@ export default function ChatPanel({ sessionId }: ChatPanelProps) {
   const [inputValue, setInputValue] = useState('')
   const [streaming, setStreaming] = useState(false)
   const [status, setStatus] = useState('') // announced to screen readers
-  const messagesEndRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const cleanupRef = useRef<(() => void) | null>(null)
 
@@ -32,9 +32,9 @@ export default function ChatPanel({ sessionId }: ChatPanelProps) {
     return () => cleanupRef.current?.()
   }, [sessionId])
 
-  // Scrolling an empty list on load would move keyboard focus past the page header.
+  // Not scrollIntoView: on load it would make the first Tab start here, past the page header.
   useEffect(() => {
-    if (messages.length) messagesEndRef.current?.scrollIntoView({ block: 'nearest' })
+    listRef.current?.scrollTo(0, listRef.current.scrollHeight)
   }, [messages])
 
   function updateAnswer(change: (last: ChatMessage) => ChatMessage) {
@@ -76,7 +76,7 @@ export default function ChatPanel({ sessionId }: ChatPanelProps) {
   return (
     <div className="flex h-full flex-col gap-3">
       {/* Messages list */}
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1" tabIndex={0} role="region" aria-label="Chat messages">
+      <div ref={listRef} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1" tabIndex={0} role="region" aria-label="Chat messages">
         {messages.length === 0 && (
           <p className="mt-6 text-center text-sm text-ink-muted">
             Ask a question about your study material.
@@ -85,7 +85,6 @@ export default function ChatPanel({ sessionId }: ChatPanelProps) {
         {messages.map((message, i) => (
           <MessageBubble key={i} message={message} isStreaming={streaming && i === messages.length - 1} />
         ))}
-        <div ref={messagesEndRef} />
       </div>
       <p role="status" className="sr-only">
         {status}
@@ -105,7 +104,7 @@ export default function ChatPanel({ sessionId }: ChatPanelProps) {
           aria-label="Ask a question about this session"
           placeholder="Ask a question…"
           className={[
-            'flex-1 rounded-xl border border-surface-ring bg-surface-subtle px-3.5 py-2 text-base text-ink-soft md:text-sm',
+            'min-w-0 flex-1 rounded-xl border border-surface-ring bg-surface-subtle px-3.5 py-2 text-base text-ink-soft md:text-sm',
             'placeholder:text-ink-muted',
             'focus:border-primary-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary-400/30',
             'disabled:cursor-not-allowed disabled:opacity-50',

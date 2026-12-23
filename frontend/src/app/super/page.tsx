@@ -30,7 +30,7 @@ export default function SuperPage() {
   const [status, setStatus] = useState('') // announced to screen readers
 
   const cancelRef = useRef<(() => void) | null>(null)
-  const messagesEndRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   // ── Data hooks ──────────────────────────────────────────────────────────────
@@ -44,7 +44,7 @@ export default function SuperPage() {
 
   // ── Auto-scroll ──────────────────────────────────────────────────────────────
   useEffect(() => {
-    if (messages.length) messagesEndRef.current?.scrollIntoView({ block: 'nearest' })
+    listRef.current?.scrollTo(0, listRef.current.scrollHeight)
   }, [messages])
 
   // ── SSE cleanup on unmount ───────────────────────────────────────────────────
@@ -248,7 +248,7 @@ export default function SuperPage() {
         </header>
 
         {/* Messages area */}
-        <div className="flex-1 overflow-y-auto px-4 py-6 md:px-6" tabIndex={0} role="region" aria-label="Conversation">
+        <div ref={listRef} className="flex-1 overflow-y-auto px-4 py-6 md:px-6" tabIndex={0} role="region" aria-label="Conversation">
           {messages.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center text-center">
               <div className="mb-4 text-5xl" aria-hidden>
@@ -275,7 +275,6 @@ export default function SuperPage() {
                   />
                 )
               })}
-              <div ref={messagesEndRef} />
             </div>
           )}
         </div>
@@ -296,7 +295,7 @@ export default function SuperPage() {
               readOnly={isStreaming}
               aria-label="Ask across all your books"
               className={[
-                'flex-1 resize-none rounded-xl border border-surface-ring bg-surface px-4 py-3 text-base md:text-sm text-ink-soft placeholder:text-ink-muted',
+                'min-w-0 flex-1 resize-none rounded-xl border border-surface-ring bg-surface px-4 py-3 text-base md:text-sm text-ink-soft placeholder:text-ink-muted',
                 'focus:border-primary-400 focus:outline-none focus:ring-2 focus:ring-primary-400/30',
                 'disabled:cursor-not-allowed disabled:opacity-50',
                 'max-h-36 overflow-y-auto leading-relaxed',

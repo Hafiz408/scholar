@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useSyncExternalStore } from 'react'
+import { focusSoon } from '@/lib/focus'
 
 const STORAGE_KEY = 'scholar_home_intro_dismissed'
 
@@ -28,6 +29,7 @@ export default function IntroBanner() {
       // ignore
     }
     setDismissed(true)
+    focusSoon('main')
   }
 
   if (dismissed || wasDismissed) return null
