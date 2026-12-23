@@ -130,9 +130,11 @@ async def retrieve(
     # RETRIEVAL_STRATEGY pins the strategy; "auto" (default) defers to the router.
     configured = (settings.retrieval_strategy or "auto").lower().strip()
     if configured in ("hybrid", "pageindex", "vector"):
-        strategy = configured
+        strategy, key_terms = configured, []
     else:
-        strategy = await classify_query(query, source_ids)
+        decision = await classify_query(query, source_ids)
+        strategy, key_terms = decision.strategy, decision.key_terms
+    keywords = " ".join(key_terms)
 
     chunks: list[RetrievedChunk] = []
     if strategy != "vector":
@@ -144,7 +146,7 @@ async def retrieve(
             fetch_pageindex_chunks(doc_id, query, sid, title) for doc_id, sid, title in pi_sources
         ]
         if strategy == "hybrid":
-            searches.append(vector_search(query, source_ids, top_k))
+            searches.append(vector_search(query, source_ids, top_k, keywords))
         results = await asyncio.gather(*searches)
         if strategy == "hybrid":
             chunks = merge_results([c for r in results[:-1] for c in r], results[-1])
@@ -154,7 +156,7 @@ async def retrieve(
     if not chunks:
         # Also the fallback when section navigation finds nothing.
         strategy = "vector"
-        chunks = await vector_search(query, source_ids, top_k)
+        chunks = await vector_search(query, source_ids, top_k, keywords)
 
     latency_ms = int((time.monotonic() - start_ms) * 1000)
 

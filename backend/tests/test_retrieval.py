@@ -1,4 +1,5 @@
 import pytest
+from app.retrieval.router import RouterDecision
 from unittest.mock import patch
 from app.retrieval.hybrid_retriever import merge_results, retrieve
 from app.models.schemas import RetrievedChunk, RetrievalResult
@@ -57,7 +58,7 @@ async def test_retrieve_routes_to_vector_strategy():
     """retrieve() dispatches to vector_search when strategy is 'vector'."""
     expected_chunks = [make_chunk("vector result", 0.9, "vector")]
 
-    with patch("app.retrieval.hybrid_retriever.classify_query", return_value="vector"):
+    with patch("app.retrieval.hybrid_retriever.classify_query", return_value=RouterDecision(strategy="vector")):
         with patch("app.retrieval.hybrid_retriever.vector_search", return_value=expected_chunks):
             result = await retrieve("What is DNA?", ["src-1"], top_k=5)
 
@@ -75,7 +76,7 @@ async def test_retrieve_hybrid_calls_both_retrievers_concurrently():
     async def mock_pageindex(*args, **kwargs):
         return pi_chunks
 
-    with patch("app.retrieval.hybrid_retriever.classify_query", return_value="hybrid"):
+    with patch("app.retrieval.hybrid_retriever.classify_query", return_value=RouterDecision(strategy="hybrid")):
         with patch("app.retrieval.hybrid_retriever.vector_search", return_value=vec_chunks):
             with patch("app.retrieval.hybrid_retriever.fetch_pageindex_chunks", side_effect=mock_pageindex):
                 with patch(
@@ -97,7 +98,7 @@ async def test_empty_pageindex_result_falls_back_to_vector():
         return []
 
     hybrid = "app.retrieval.hybrid_retriever"
-    with patch(f"{hybrid}.classify_query", return_value="pageindex"), \
+    with patch(f"{hybrid}.classify_query", return_value=RouterDecision(strategy="pageindex")), \
          patch(f"{hybrid}._get_sources_with_pageindex", return_value=[("d", "s1", "Book")]), \
          patch(f"{hybrid}.fetch_pageindex_chunks", side_effect=no_sections), \
          patch(f"{hybrid}.vector_search", return_value=vec):

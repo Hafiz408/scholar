@@ -52,7 +52,7 @@ _KEYWORD_SQL = """
     )
     SELECT source_id, source_title, content, page_number, 0.9
     FROM hits GROUP BY source_id, source_title, content, page_number
-    ORDER BY sum(1.0 / uses) DESC LIMIT 6
+    ORDER BY sum(1.0 / uses) DESC LIMIT 8
 """
 
 
@@ -81,13 +81,13 @@ def embed_query(query: str) -> list:
     return resp.data[0].embedding
 
 
-def _vector_search_sync(query: str, query_embedding: list, source_ids: list, top_k: int) -> list:
+def _vector_search_sync(keywords: str, query_embedding: list, source_ids: list, top_k: int) -> list:
     """Return (source_id, source_title, content, page_number, score) rows, best first."""
     conn = psycopg2.connect(settings.database_url)
     register_vector(conn)
     try:
         with conn.cursor() as cur:
-            cur.execute(_KEYWORD_SQL, (source_ids, query))
+            cur.execute(_KEYWORD_SQL, (source_ids, keywords))
             rows = cur.fetchall()
             cur.execute(
                 _VECTOR_SEARCH_SQL, (np.array(query_embedding), source_ids, top_k, top_k + 8)
@@ -103,6 +103,7 @@ async def vector_search(
     query: str,
     source_ids: list,
     top_k: int = 5,
+    keywords: str = "",
 ) -> list:
     """Embed query and run cosine similarity search against knowledge_chunks.
 
@@ -126,7 +127,7 @@ async def vector_search(
     try:
         query_embedding = await asyncio.to_thread(embed_query, query)
         rows = await asyncio.to_thread(
-            _vector_search_sync, query, query_embedding, source_ids, top_k
+            _vector_search_sync, keywords or query, query_embedding, source_ids, top_k
         )
         return [
             RetrievedChunk(

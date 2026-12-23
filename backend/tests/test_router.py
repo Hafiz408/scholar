@@ -1,6 +1,6 @@
 import pytest
-from unittest.mock import patch
-from app.retrieval.router import classify_query
+from unittest.mock import MagicMock, patch
+from app.retrieval.router import RouterDecision, classify_query
 
 LABELLED_TEST_SET = [
     # pageindex — chapter/section navigation queries
@@ -38,6 +38,7 @@ async def test_router_accuracy_gate():
         with patch("app.retrieval.router._get_pageindex_doc_ids", return_value=mock_doc_ids):
             result = await classify_query(case["query"], source_ids)
 
+        result = result.strategy
         passed = result == case["expected"]
         correct += int(passed)
         results.append({
@@ -59,18 +60,19 @@ async def test_router_accuracy_gate():
 
 
 @pytest.mark.asyncio
-async def test_retr02_fallback_no_pageindex_docs():
-    """RETR-02: when no sources have pageindex_doc_id, classify_query returns 'vector' without LLM call."""
-    with patch("app.retrieval.router._get_pageindex_doc_ids", return_value=[]):
-        with patch("app.retrieval.router._router_chain") as mock_chain:
-            result = await classify_query("What chapter covers DNA?", ["source-1"])
-            mock_chain.invoke.assert_not_called()
-    assert result == "vector"
+async def test_books_without_an_outline_use_vector_but_keep_key_terms():
+    """A new book has no outline yet; keyword search must still get the important words."""
+    decision = RouterDecision(strategy="pageindex", key_terms=["initHeap"])
+    with patch("app.retrieval.router._router_chain", MagicMock(invoke=lambda _: decision)), \
+         patch("app.retrieval.router._get_pageindex_doc_ids", return_value=[]):
+        result = await classify_query("Show me the code of initHeap", ["s1"])
+    assert (result.strategy, result.key_terms) == ("vector", ["initHeap"])
 
 
 @pytest.mark.asyncio
-async def test_retr02_fallback_empty_source_ids():
-    """RETR-02: empty source list also returns 'vector' without LLM call."""
-    with patch("app.retrieval.router._get_pageindex_doc_ids", return_value=[]):
-        result = await classify_query("Any query", [])
-    assert result == "vector"
+async def test_search_works_when_classification_fails():
+    def broken(_):
+        raise RuntimeError("model unavailable")
+
+    with patch("app.retrieval.router._router_chain", MagicMock(invoke=broken)):
+        assert (await classify_query("anything", ["s1"])).strategy == "vector"
