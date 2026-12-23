@@ -22,7 +22,7 @@ export default function StudyPlan({ sessions }: { sessions: StudySession[] }) {
             className={`flex items-start gap-4 p-4 ${locked ? 'bg-surface-subtle shadow-none' : ''}`}
           >
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-50 text-sm font-semibold text-primary-700">
-              {session.session_number}
+              {session.followup_for ? '+' : session.session_number}
             </span>
             <div className="min-w-0 flex-1">
               <h3 className="font-medium text-ink">{session.title}</h3>

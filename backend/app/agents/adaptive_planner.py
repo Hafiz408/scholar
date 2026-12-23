@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from app.core.logging import get_logger
 import uuid
 
-from sqlalchemy import select, update
+from sqlalchemy import select
 from app.core.database import get_session
 from app.models.db_models import KnowledgeSource, StudySession, StudyGoal
 from app.agents.planner import SessionPlan
@@ -56,29 +56,17 @@ async def insert_followup_session(
     session_plan: SessionPlan,
     followup_for: str,
 ) -> dict:
-    """Atomically renumber downstream sessions and insert the follow-up session.
+    """Add an optional practice session beside the one it repeats; the caller commits.
 
-    Accepts an OPEN ORM AsyncSession. Caller is responsible for commit.
-    Step 1: Increment session_number for all sessions strictly after the insertion point.
-    Step 2: Insert the new follow-up session at after_session_number + 1.
+    It shares that session's number, so the numbers of the planned sessions never change.
     """
-    new_session_number = after_session_number + 1
-
-    # Renumber all sessions after the insertion point (strictly greater-than, NOT >=)
-    await session.execute(
-        update(StudySession)
-        .where(StudySession.goal_id == goal_id)
-        .where(StudySession.session_number > after_session_number)
-        .values(session_number=StudySession.session_number + 1)
-    )
-
     # Insert the new follow-up session
     new_id = str(uuid.uuid4())
     session.add(
         StudySession(
             id=new_id,
             goal_id=goal_id,
-            session_number=new_session_number,
+            session_number=after_session_number,
             title=session_plan.title,
             topic=session_plan.topic,
             estimated_minutes=session_plan.estimated_minutes,
@@ -90,7 +78,7 @@ async def insert_followup_session(
 
     return {
         "id": new_id,
-        "session_number": new_session_number,
+        "session_number": after_session_number,
         "title": session_plan.title,
         "topic": session_plan.topic,
         "estimated_minutes": session_plan.estimated_minutes,

@@ -29,7 +29,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={`${inter.variable} ${fraunces.variable}`}>
-      <body className="flex h-dvh flex-col overflow-hidden md:flex-row bg-surface font-sans text-ink-soft antialiased">
+      <body className="flex h-dvh flex-col overflow-clip md:flex-row bg-surface font-sans text-ink-soft antialiased">
         <a
           href="#main"
           className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-surface-card focus:px-4 focus:py-2 focus:shadow-lift"
@@ -37,7 +37,7 @@ export default function RootLayout({
           Skip to content
         </a>
         <Nav />
-        <main id="main" tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-auto focus:outline-none">{children}</main>
+        <main id="main" tabIndex={-1} className="relative min-h-0 min-w-0 flex-1 overflow-auto focus:outline-none">{children}</main>
       </body>
     </html>
   );

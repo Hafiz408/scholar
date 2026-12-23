@@ -139,7 +139,7 @@ export default function StudySessionPage() {
             breadcrumbs={[
               { label: 'Goals', href: '/goals' },
               { label: 'Study plan', href: `/goals/${session.goal_id}` },
-              { label: `Session ${session.session_number}` },
+              { label: `${session.followup_for ? 'Practice for session' : 'Session'} ${session.session_number}` },
             ]}
             actions={
               <div className="flex flex-wrap items-center gap-2">

@@ -128,7 +128,7 @@ async def test_score_below_threshold_inserts_followup(monkeypatched_chain):
 
     assert result["followup_session_added"] is True
     assert result["followup_session"] is not None
-    assert result["followup_session"]["session_number"] == 2
+    assert result["followup_session"]["session_number"] == 1
 
 
 @pytest.mark.asyncio
@@ -162,8 +162,8 @@ async def test_null_score_no_insertion():
 # ── ADP-02: downstream session renumbering ───────────────────────────────────
 
 @pytest.mark.asyncio
-async def test_downstream_session_renumbered(monkeypatched_chain):
-    """ADP-02: session2 (session_number=2) is shifted to 3 after follow-up insertion."""
+async def test_followup_never_renumbers_the_plan(monkeypatched_chain):
+    """Planned sessions keep their numbers; the follow-up shares its original's."""
     import app.agents.adaptive_planner as ap_mod
 
     goal_id, session1_id, session2_id = await _create_test_data()
@@ -172,11 +172,10 @@ async def test_downstream_session_renumbered(monkeypatched_chain):
     result = await ap_mod.handle_quiz_failure(session1_id)
 
     assert result["followup_session_added"] is True
-    assert result["followup_session"]["session_number"] == 2
+    assert result["followup_session"]["session_number"] == 1
 
-    # Verify session2 was renumbered from 2 to 3
     num = await _get_session_number(session2_id)
-    assert num == 3
+    assert num == 2
 
 
 @pytest.mark.asyncio

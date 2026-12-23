@@ -45,7 +45,7 @@ async def get_goal_with_sessions(goal_id: str) -> dict | None:
         stmt = (
             select(StudySession)
             .where(StudySession.goal_id == goal_id)
-            .order_by(StudySession.session_number)
+            .order_by(StudySession.session_number, StudySession.followup_for.is_not(None))
         )
         session_rows = (await session.execute(stmt)).scalars().all()
 

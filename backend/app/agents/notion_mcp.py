@@ -100,7 +100,7 @@ async def run_notion_export(goal_id: str, api_key: str, parent_page_id: str) -> 
             await session.execute(
                 select(StudySession)
                 .where(StudySession.goal_id == goal_id)
-                .order_by(StudySession.session_number)
+                .order_by(StudySession.session_number, StudySession.followup_for.is_not(None))
             )
         ).scalars().all()
 
@@ -108,7 +108,7 @@ async def run_notion_export(goal_id: str, api_key: str, parent_page_id: str) -> 
     async with httpx.AsyncClient(timeout=30.0) as client:
         page = await _create_page(client, headers, parent_page_id, goal.title, [])
         for s in sessions:
-            title = f"Session {s.session_number}: {s.title}"
+            title = f"{'Practice' if s.followup_for else 'Session'} {s.session_number}: {s.title}"
             await _create_page(client, headers, page["id"], title, notes_to_blocks(s.notes_markdown or ""))
 
     async with get_session() as session:

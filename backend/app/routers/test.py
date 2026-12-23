@@ -101,7 +101,7 @@ async def generate_final_test(goal_id: str) -> list[TestQuestionPublic]:
             await session.execute(
                 select(StudySession)
                 .where(StudySession.goal_id == goal_id, StudySession.followup_for.is_(None))
-                .order_by(StudySession.session_number)
+                .order_by(StudySession.session_number, StudySession.followup_for.is_not(None))
             )
         ).scalars().all()
 

@@ -102,7 +102,7 @@ async def manual_adapt(goal_id: str) -> dict:
                     StudySession.status == "complete",
                     StudySession.quiz_score < 0.65,
                 )
-                .order_by(StudySession.session_number)
+                .order_by(StudySession.session_number, StudySession.followup_for.is_not(None))
             )
         ).scalars().all()
 
