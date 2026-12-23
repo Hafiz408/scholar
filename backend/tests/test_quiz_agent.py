@@ -140,3 +140,45 @@ async def test_disputed_answers_are_dropped_and_lengths_are_balanced():
         kept = await quiz_agent.pick_questions([*longest, disputed, *shortest], "text", 4)
     names = [q.question.split()[0] for q in kept]
     assert sorted(names) == ["longest", "longest", "shortest", "shortest"]
+
+
+@pytest.mark.asyncio
+async def test_quiz_is_checked_against_the_book_not_only_the_notes(monkeypatch):
+    """Notes are AI-written, so an error in them must not confirm itself."""
+    from test_final_test_agent import (
+        StudySession,
+        _make_session_factory,
+        _seed_goal_and_two_complete_sessions,
+    )
+
+    from app.agents import quiz_agent
+    from app.routers.quiz import generate_session_quiz
+
+    _, s1_id, s2_id = await _seed_goal_and_two_complete_sessions()
+    factory, engine = _make_session_factory()
+    async with factory() as session:
+        for sid, pages in ((s1_id, "planned"), (s2_id, None)):
+            row = await session.get(StudySession, sid)
+            row.notes_markdown, row.pages = "the notes", pages
+        await session.commit()
+    await engine.dispose()
+
+    checked = []
+
+    async def book(pages_json):
+        return [{"text": "page one"}, {"text": "page two"}] if pages_json == "planned" else []
+
+    async def pick(questions, text, count):
+        checked.append(text)
+        return questions[:count]
+
+    monkeypatch.setattr(quiz_agent, "session_pages", book)
+    monkeypatch.setattr(quiz_agent, "pick_questions", pick)
+    chain = MagicMock(invoke=MagicMock(return_value=MagicMock(questions=_make_questions(5))))
+    monkeypatch.setattr(quiz_agent, "_quiz_chain", chain)
+
+    await generate_session_quiz(s1_id)
+    await generate_session_quiz(s2_id)
+
+    assert checked == ["page one\n\npage two", "the notes"]
+    assert "the notes" in chain.invoke.call_args_list[0].args[0][1]["content"]

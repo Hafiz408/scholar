@@ -487,3 +487,41 @@ async def test_submit_mixed_weak_sessions():
     result = await router_mod.submit_final_test(goal_id, body)
 
     assert result["weak_session_numbers"] == [1]
+
+
+# ── Questions come from the planned book pages ───────────────────────────────
+
+@pytest.mark.asyncio
+async def test_final_test_reads_each_sessions_planned_pages(monkeypatch, monkeypatched_chain):
+    """A topic search can miss the defining page, so writer and checker get the planned pages."""
+    import app.agents.test_agent as ta_mod
+    import app.routers.test as router_mod
+
+    goal_id, s1_id, _ = await _seed_goal_and_two_complete_sessions()
+    planned = json.dumps([{"source_id": "book", "start": 1, "end": 3}])
+    factory, engine = _make_session_factory()
+    async with factory() as session:
+        (await session.get(StudySession, s1_id)).pages = planned
+        await session.commit()
+    await engine.dispose()
+
+    book = "x" * 9000 + " L of item"
+    checked = []
+
+    async def pages(pages_json):
+        return [{"text": book}] if pages_json == planned else []
+
+    async def search(query, source_ids, top_k=3):
+        return MagicMock(chunks=[MagicMock(content=f"searched {query}")])
+
+    async def pick(questions, text, count):
+        checked.append(text)
+        return questions[:count]
+
+    monkeypatch.setattr(ta_mod, "session_pages", pages)
+    monkeypatch.setattr(ta_mod, "retrieve", search)
+    monkeypatch.setattr(ta_mod, "pick_questions", pick)
+    await router_mod.generate_final_test(goal_id)
+
+    written = [c.args[0][1]["content"].split("Context:\n")[1] for c in monkeypatched_chain.invoke.call_args_list]
+    assert sorted(written) == sorted(checked) == sorted([book, "searched DNA"])

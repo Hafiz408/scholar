@@ -55,6 +55,7 @@ async def generate_session_quiz(session_id: str) -> list[QuizQuestionPublic]:
         notes_markdown=notes_markdown,
         topic=row["topic"],
         level=goal_obj.level,
+        pages=row["pages"],
     )
 
     if not questions:

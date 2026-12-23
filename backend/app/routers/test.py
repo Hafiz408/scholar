@@ -105,7 +105,7 @@ async def generate_final_test(goal_id: str) -> list[TestQuestionPublic]:
             )
         ).scalars().all()
 
-    sessions = [{"session_number": r.session_number, "topic": r.topic} for r in session_rows]
+    sessions = [{"session_number": r.session_number, "topic": r.topic, "pages": r.pages} for r in session_rows]
     source_ids = json.loads(goal_obj.knowledge_source_ids or "[]")
 
     questions = await generate_test(sessions=sessions, source_ids=source_ids)

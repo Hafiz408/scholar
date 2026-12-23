@@ -109,4 +109,5 @@ RULES:
 ANSWER_CHECK_PROMPT = """Answer each multiple-choice question using ONLY the text provided.
 For each question give the position (0-3) of the one correct option.
 Give -1 if the options aren't the kind of thing the question asks for, if no option is correct, if more than one is, or if the text doesn't settle it.
+Also give -1 if any part of the question or of the chosen option is contradicted by the text or isn't stated in it.
 """

@@ -6,11 +6,24 @@ from pypdfium2.raw import FPDF_PAGEOBJ_IMAGE
 
 _pdfium_lock = threading.Lock()  # PDFium is not thread-safe
 
+# Old TeX fonts put ligatures on control characters.
+_LIGATURES = {"\x0b": "ff", "\x0c": "fi", "\r": "fl", "\x0e": "ffi", "\x0f": "ffl"}
+
 
 def _clean(text: str) -> str:
     text = text.replace("\r\n", "\n")
     text = re.sub(r"[\x02\ufffe]\n?", "", text)  # PDFium's mark for a word hyphenated across lines
+    # Only beside a letter: elsewhere the same codes are maths symbols and bullets.
+    text = re.sub(
+        r"(?<=[A-Za-z])[\x0b-\x0f]|[\x0b-\x0f](?=[A-Za-z])", lambda m: _LIGATURES[m[0]], text
+    )
     return re.sub(r"[\x00-\x08\x0b-\x1f\ufffd\uffff]", "", text)
+
+
+def _last_number(text: str) -> int | None:
+    """The page's last line, if that is only a number."""
+    last = text.rstrip().rsplit("\n", 1)[-1].strip()
+    return int(last) if last.isdecimal() else None
 
 
 def extract_pdf(file_path: str, first: int = 1, last: int | None = None) -> tuple[list[dict], dict]:
@@ -31,9 +44,23 @@ def extract_pdf(file_path: str, first: int = 1, last: int | None = None) -> tupl
             raise ValueError("not a readable PDF") from exc
         try:
             total = len(pdf)
-            for number in range(first, min(last or total, total) + 1):
+            end = min(last or total, total)
+            # One extra page each side, to recognise printed page numbers.
+            texts = {
+                n: _clean(pdf[n - 1].get_textpage().get_text_range())
+                for n in range(max(1, first - 1), min(end + 1, total) + 1)
+            }
+            numbers = {n: _last_number(t) for n, t in texts.items()}
+            for number in range(first, end + 1):
                 page = pdf[number - 1]
-                text = _clean(page.get_textpage().get_text_range())
+                text = texts[number]
+                printed = numbers[number]
+                # A footer counts up with the pages; a number that doesn't is data. Citing the
+                # footer would send students to the wrong page.
+                if printed is not None and (
+                    numbers.get(number - 1) == printed - 1 or numbers.get(number + 1) == printed + 1
+                ):
+                    text = text.rstrip().rpartition("\n")[0]
                 if text.strip():
                     pages.append({
                         "page_number": number,

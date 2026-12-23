@@ -5,6 +5,7 @@ from itertools import zip_longest
 from pydantic import BaseModel
 from app.core.llm_factory import get_structured_llm
 from app.agents.prompts import ANSWER_CHECK_PROMPT, QUIZ_SYSTEM_PROMPT
+from app.retrieval.outline import session_pages
 
 
 MAX_NOTES_CHARS = 24_000
@@ -105,8 +106,9 @@ async def generate_quiz(
     notes_markdown: str,
     topic: str,
     level: str,
+    pages: str | None = None,
 ) -> list[QuizQuestion]:
-    """Generate 5 MCQ questions grounded in session notes via structured output."""
+    """Generate 5 MCQ questions from the session notes, checked against its book pages."""
     messages = [
         {"role": "system", "content": QUIZ_SYSTEM_PROMPT.format(level=level, count=QUIZ_QUESTIONS + 3)},
         {
@@ -118,7 +120,9 @@ async def generate_quiz(
         },
     ]
     result = await asyncio.to_thread(_quiz_chain.invoke, messages)
-    return await pick_questions(result.questions, notes_markdown[:MAX_NOTES_CHARS], QUIZ_QUESTIONS)
+    # The notes are AI-written, so check answers against the book itself where we can.
+    book = "\n\n".join(p["text"] for p in await session_pages(pages))
+    return await pick_questions(result.questions, book or notes_markdown[:MAX_NOTES_CHARS], QUIZ_QUESTIONS)
 
 
 def evaluate_quiz(

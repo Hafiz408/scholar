@@ -8,6 +8,7 @@ from app.agents.prompts import TEST_SYSTEM_PROMPT
 from app.agents.quiz_agent import pick_questions
 from app.core.llm_factory import get_structured_llm
 from app.retrieval.hybrid_retriever import retrieve
+from app.retrieval.outline import session_pages
 
 logger = get_logger(__name__)
 
@@ -36,17 +37,19 @@ async def _session_questions(
 ) -> list[TestQuestion]:
     """Generate questions for one session; an empty list if its generation fails."""
     try:
-        retrieval = await retrieve(query=session["topic"], source_ids=source_ids, top_k=4)
-        context = "\n\n".join(c.content for c in retrieval.chunks)
+        context = "\n\n".join(p["text"] for p in await session_pages(session.get("pages")))
+        if not context:
+            retrieval = await retrieve(query=session["topic"], source_ids=source_ids, top_k=4)
+            context = "\n\n".join(c.content for c in retrieval.chunks)[:8000]
         messages = [
             {"role": "system", "content": TEST_SYSTEM_PROMPT.format(count=count + 2)},
             {
                 "role": "user",
-                "content": f"Session topic: {session['topic']}\n\n{covered_elsewhere(other_topics)}Context:\n{context[:8000]}",
+                "content": f"Session topic: {session['topic']}\n\n{covered_elsewhere(other_topics)}Context:\n{context}",
             },
         ]
         result = await asyncio.to_thread(_test_chain.invoke, messages)
-        questions = await pick_questions(result.questions, context[:8000], count)
+        questions = await pick_questions(result.questions, context, count)
     except Exception:
         logger.exception("Test questions failed for session %d", session["session_number"])
         return []
@@ -58,7 +61,7 @@ async def _session_questions(
 async def generate_test(sessions: list[dict], source_ids: list[str]) -> list[TestQuestion]:
     """Generate a test covering every session: two questions each, or one on longer plans.
 
-    ``sessions`` holds {"session_number", "topic"} dicts. Plans with more sessions than
+    ``sessions`` holds {"session_number", "topic", "pages"} dicts. Plans with more sessions than
     MAX_TEST_QUESTIONS are sampled evenly.
     """
     if len(sessions) > MAX_TEST_QUESTIONS:

@@ -110,7 +110,7 @@ stateDiagram-v2
     SessionActive --> ChatActive: user asks questions
     ChatActive --> SessionActive: grounded SSE answer
 
-    SessionActive --> QuizGenerated: quiz/generate (MCQs from notes)
+    SessionActive --> QuizGenerated: quiz/generate (MCQs from notes, checked against book pages)
     QuizGenerated --> QuizSubmitted: quiz/submit (pure-Python scoring)
     QuizSubmitted --> SessionComplete: score saved, status → complete
     QuizSubmitted --> AdaptiveInserted: score < 65%
