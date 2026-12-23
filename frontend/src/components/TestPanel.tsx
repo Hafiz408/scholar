@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import QuestionList from '@/components/QuestionList'
 import QuestionReview from '@/components/QuestionReview'
@@ -17,13 +17,40 @@ interface TestPanelProps {
   onCompleted: () => void
 }
 
+interface SavedTest {
+  questions: TestQuestion[]
+  answers: Record<number, number>
+  result: TestResult | null
+}
+
+const storageKey = (goalId: string) => `final-test:${goalId}`
+
+/** The test and its feedback, kept through a reload of this tab. */
+function loadSaved(goalId: string): SavedTest | null {
+  try {
+    return JSON.parse(sessionStorage.getItem(storageKey(goalId)) ?? 'null')
+  } catch {
+    return null
+  }
+}
+
 export default function TestPanel({ goalId, goalComplete, sessions, onCompleted }: TestPanelProps) {
   const [busy, setBusy] = useState(false)
-  const [questions, setQuestions] = useState<TestQuestion[]>([])
-  const [answers, setAnswers] = useState<Record<number, number>>({})
-  const [result, setResult] = useState<TestResult | null>(null)
+  const [saved] = useState(() => loadSaved(goalId))
+  const [questions, setQuestions] = useState<TestQuestion[]>(saved?.questions ?? [])
+  const [answers, setAnswers] = useState<Record<number, number>>(saved?.answers ?? {})
+  const [result, setResult] = useState<TestResult | null>(saved?.result ?? null)
   const [error, setError] = useState<string | null>(null)
   const topRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!questions.length) return
+    try {
+      sessionStorage.setItem(storageKey(goalId), JSON.stringify({ questions, answers, result }))
+    } catch {
+      // Storage is blocked: the test still works, it just isn't kept.
+    }
+  }, [goalId, questions, answers, result])
 
   // The pressed button disappears at each step, so move focus and view to the new content.
   const showTop = () =>
