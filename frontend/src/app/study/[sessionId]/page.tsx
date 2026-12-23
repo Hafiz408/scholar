@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { useParams } from 'next/navigation'
 import { getSession } from '@/lib/api'
 import type { StudySession } from '@/types'
 import SessionNotes from '@/components/SessionNotes'
@@ -14,10 +15,6 @@ import Button from '@/components/ui/Button'
 import Badge from '@/components/ui/Badge'
 import Skeleton from '@/components/ui/Skeleton'
 
-interface PageProps {
-  params: { sessionId: string }
-}
-
 type Mode = 'study' | 'quiz'
 
 const STATUS_TONE = {
@@ -26,8 +23,8 @@ const STATUS_TONE = {
   complete: 'success',
 } as const
 
-export default function StudySessionPage({ params }: PageProps) {
-  const sessionId = params.sessionId
+export default function StudySessionPage() {
+  const { sessionId } = useParams<{ sessionId: string }>()
   const [session, setSession] = useState<StudySession | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [mode, setMode] = useState<Mode>('study')

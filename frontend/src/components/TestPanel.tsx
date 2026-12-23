@@ -66,9 +66,9 @@ export default function TestPanel({ goalId }: { goalId: string }) {
               key={i}
               className="confetti-piece"
               style={{
-                left: `${Math.random() * 100}%`,
+                left: `${(i * 37) % 100}%`,
                 backgroundColor: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
-                animationDelay: `${Math.random() * 0.5}s`,
+                animationDelay: `${(i % 6) * 0.1}s`,
               }}
             />
           ))}

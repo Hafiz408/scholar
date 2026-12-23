@@ -12,18 +12,17 @@ interface SessionNotesProps {
 }
 
 export default function SessionNotes({ sessionId, initialNotes, onReady }: SessionNotesProps) {
-  const [notesContent, setNotesContent] = useState<string>(initialNotes ?? '')
+  const [notesContent, setNotesContent] = useState('')
   const [streaming, setStreaming] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const onReadyRef = useRef(onReady)
-  onReadyRef.current = onReady
+  useEffect(() => {
+    onReadyRef.current = onReady
+  })
 
   useEffect(() => {
-    if (initialNotes) {
-      setNotesContent(initialNotes)
-      return
-    }
+    if (initialNotes) return
 
     let cancel: (() => void) | undefined
     // Deferred so React StrictMode's mount/unmount/mount doesn't pay for the notes twice.
@@ -51,12 +50,14 @@ export default function SessionNotes({ sessionId, initialNotes, onReady }: Sessi
     }
   }, [sessionId, initialNotes, attempt])
 
+  const notes = initialNotes || notesContent
+
   return (
     <div>
       <p role="status" className="text-sm text-ink-muted">
-        {streaming && (notesContent ? 'Writing your notes…' : 'Reading your book…')}
+        {streaming && !initialNotes && (notesContent ? 'Writing your notes…' : 'Reading your book…')}
       </p>
-      {notesContent && <Markdown>{notesContent}</Markdown>}
+      {notes && <Markdown>{notes}</Markdown>}
       {error && (
         <div role="alert" className="mt-3 space-y-2 text-sm text-danger-600">
           <p>{error}</p>

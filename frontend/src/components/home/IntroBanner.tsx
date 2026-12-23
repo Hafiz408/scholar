@@ -1,24 +1,25 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 
 const STORAGE_KEY = 'scholar_home_intro_dismissed'
+
+function readDismissed(): boolean {
+  try {
+    return localStorage.getItem(STORAGE_KEY) !== null
+  } catch {
+    return false // storage blocked, e.g. private browsing
+  }
+}
 
 /**
  * Dismissible newcomer banner. Reads dismissal state from localStorage on mount;
  * once dismissed, hides immediately and persists across page loads.
  */
 export default function IntroBanner() {
-  const [visible, setVisible] = useState(false)
-
-  useEffect(() => {
-    try {
-      const dismissed = localStorage.getItem(STORAGE_KEY)
-      if (!dismissed) setVisible(true)
-    } catch {
-      // localStorage unavailable (SSR guard, private browsing, etc.)
-    }
-  }, [])
+  const [dismissed, setDismissed] = useState(false)
+  // Hidden on the server, where the saved choice isn't known yet.
+  const wasDismissed = useSyncExternalStore(() => () => {}, readDismissed, () => true)
 
   function dismiss() {
     try {
@@ -26,14 +27,13 @@ export default function IntroBanner() {
     } catch {
       // ignore
     }
-    setVisible(false)
+    setDismissed(true)
   }
 
-  if (!visible) return null
+  if (dismissed || wasDismissed) return null
 
   return (
     <div
-      role="banner"
       className="relative mb-8 overflow-hidden rounded-2xl border border-primary-200 bg-primary-50 px-6 py-5 shadow-soft"
     >
       {/* Subtle decorative blob */}

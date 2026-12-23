@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useParams } from 'next/navigation'
 import { getGoalPlan } from '@/lib/api'
 import ProgressBar from '@/components/ProgressBar'
 import StudyPlan from '@/components/StudyPlan'
@@ -104,8 +105,8 @@ function DetailSkeleton() {
 
 // ─── Page ──────────────────────────────────────────────────────────────────────
 
-export default function GoalDetailPage({ params }: { params: { id: string } }) {
-  const goalId = params.id
+export default function GoalDetailPage() {
+  const { id: goalId } = useParams<{ id: string }>()
 
   const [plan, setPlan] = useState<StudyPlanType | null>(null)
   const [error, setError] = useState<string | null>(null)

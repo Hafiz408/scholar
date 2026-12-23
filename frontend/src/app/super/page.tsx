@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { mutate } from 'swr'
 import { streamSuperChat } from '@/lib/sse'
-import { useSuperThreads, useSuperThread, useSources } from '@/lib/hooks'
+import { getSuperThread } from '@/lib/api'
+import { useSuperThreads, useSources } from '@/lib/hooks'
 import { Button } from '@/components/ui'
 import ThreadRail from '@/components/super/ThreadRail'
 import MessageBubble from '@/components/MessageBubble'
@@ -26,10 +27,6 @@ export default function SuperPage() {
   const [input, setInput] = useState('')
   const [isStreaming, setIsStreaming] = useState(false)
 
-  // Whether we've seeded the message list from the server thread yet.
-  // Used to avoid re-seeding on every render.
-  const seededThreadIdRef = useRef<string | null>(null)
-
   const cancelRef = useRef<(() => void) | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -37,30 +34,10 @@ export default function SuperPage() {
   // ── Data hooks ──────────────────────────────────────────────────────────────
 
   const { data: threadList = [], isLoading: threadsLoading } = useSuperThreads()
-  // Fetch thread detail only for existing (server-known) threads, i.e. ones that
-  // appear in the thread list.  A brand-new local UUID won't be in the list until
-  // the first message is sent, so we skip the fetch to avoid a 404.
-  const threadExistsOnServer = threadList.some((t) => t.thread_id === activeThreadId)
-  const { data: threadDetail } = useSuperThread(
-    threadExistsOnServer ? activeThreadId : null
-  )
 
   // ── Source count (optional header badge) ────────────────────────────────────
   const { data: sources = [] } = useSources()
   const readySourceCount = sources.filter((s) => s.status === 'ready').length
-
-  // ── Thread history seeding ───────────────────────────────────────────────────
-  // When a user clicks an existing thread in the rail, load its server messages
-  // into the local message list exactly once (skip if already seeded, or if
-  // we're actively streaming).
-  useEffect(() => {
-    if (!threadDetail) return
-    if (seededThreadIdRef.current === activeThreadId) return
-    if (isStreaming) return
-
-    setMessages(threadDetail.messages)
-    seededThreadIdRef.current = activeThreadId
-  }, [threadDetail, activeThreadId, isStreaming])
 
   // ── Auto-scroll ──────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -80,7 +57,6 @@ export default function SuperPage() {
     cancelRef.current?.()
     cancelRef.current = null
     setIsStreaming(false)
-    seededThreadIdRef.current = null
     setMessages([])
     setInput('')
     setActiveThreadId(freshThreadId())
@@ -92,10 +68,26 @@ export default function SuperPage() {
       cancelRef.current?.()
       cancelRef.current = null
       setIsStreaming(false)
-      seededThreadIdRef.current = null
-      setMessages([])
+        setMessages([])
       setInput('')
       setActiveThreadId(threadId)
+      let cancelled = false
+      cancelRef.current = () => {
+        cancelled = true
+      }
+      getSuperThread(threadId)
+        .then((thread) => !cancelled && setMessages(thread.messages))
+        .catch(
+          () =>
+            !cancelled &&
+            setMessages([
+              {
+                role: 'assistant',
+                content: '_This conversation could not be loaded. Please try again._',
+                citations: [],
+              },
+            ])
+        )
     },
     [activeThreadId]
   )
@@ -107,8 +99,6 @@ export default function SuperPage() {
     setInput('')
     if (textareaRef.current) textareaRef.current.style.height = 'auto'
     setIsStreaming(true)
-    // This thread's messages now live here; a reload from the server must not replace them.
-    seededThreadIdRef.current = activeThreadId
 
     // Optimistically append user + empty assistant bubbles.
     setMessages((prev) => [
@@ -149,7 +139,6 @@ export default function SuperPage() {
       () => {
         setIsStreaming(false)
         mutate('super-threads')
-        mutate(['super-thread', activeThreadId])
       },
       // onError
       (errMsg) => {

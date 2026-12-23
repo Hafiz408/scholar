@@ -5,7 +5,6 @@ import {
   listGoals,
   listSources,
   listSuperThreads,
-  getSuperThread,
 } from './api'
 
 /**
@@ -26,12 +25,4 @@ export function useSources() {
 
 export function useSuperThreads() {
   return useSWR('super-threads', () => listSuperThreads())
-}
-
-/** Pass `null` to skip the request (e.g. before a thread is selected). */
-export function useSuperThread(threadId: string | null) {
-  return useSWR(
-    threadId ? (['super-thread', threadId] as const) : null,
-    () => getSuperThread(threadId as string)
-  )
 }
