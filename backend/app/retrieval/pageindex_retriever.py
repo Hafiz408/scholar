@@ -14,27 +14,12 @@ import re
 from pathlib import Path
 from typing import Optional
 
-from openai import AsyncOpenAI
-
 from app.agents.prompts import PAGEINDEX_TREE_SEARCH_PROMPT
 from app.config import settings
+from app.core.llm_factory import chunk_text, get_llm
 from app.models.schemas import RetrievedChunk
 
 logger = get_logger(__name__)
-
-# Module-level LLM client singleton (connection-pooled).
-_llm_client: Optional[AsyncOpenAI] = None
-
-
-def _get_llm_client() -> AsyncOpenAI:
-    global _llm_client
-    if _llm_client is None:
-        _llm_client = AsyncOpenAI(
-            api_key=settings.llm_api_key or settings.openai_api_key or None,
-            base_url=settings.llm_base_url or None,
-        )
-    return _llm_client
-
 
 def _tree_path(doc_id: str) -> Path:
     return Path(settings.upload_dir) / f"{doc_id}_tree.json"
@@ -83,13 +68,8 @@ async def _ask_llm_for_node_ids(skeleton: str, query: str, top_k: int) -> list[s
         query=query,
         top_k=top_k,
     )
-    client = _get_llm_client()
-    response = await client.chat.completions.create(
-        model=settings.llm_model,
-        messages=[{"role": "user", "content": prompt}],
-        temperature=0,
-    )
-    content = response.choices[0].message.content.strip()
+    reply = await get_llm(temperature=0).ainvoke([{"role": "user", "content": prompt}])
+    content = chunk_text(reply)
 
     # Extract a JSON array from the response (guard against prose wrapping).
     match = re.search(r"\[.*?\]", content, re.DOTALL)

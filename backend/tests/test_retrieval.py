@@ -86,3 +86,20 @@ async def test_retrieve_hybrid_calls_both_retrievers_concurrently():
 
     assert result.strategy_used == "hybrid"
     assert len(result.chunks) >= 1  # merged results returned
+
+
+@pytest.mark.asyncio
+async def test_empty_pageindex_result_falls_back_to_vector():
+    """Finding no section must not leave the model with no context."""
+    vec = [make_chunk("from vector", 0.8, "vector")]
+
+    async def no_sections(*_):
+        return []
+
+    hybrid = "app.retrieval.hybrid_retriever"
+    with patch(f"{hybrid}.classify_query", return_value="pageindex"), \
+         patch(f"{hybrid}._get_sources_with_pageindex", return_value=[("d", "s1", "Book")]), \
+         patch(f"{hybrid}.fetch_pageindex_chunks", side_effect=no_sections), \
+         patch(f"{hybrid}.vector_search", return_value=vec):
+        result = await retrieve("where is X?", ["s1"])
+    assert [c.content for c in result.chunks] == ["from vector"]

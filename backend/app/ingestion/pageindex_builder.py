@@ -8,26 +8,35 @@ All failures return None so the vector-only pipeline continues unblocked.
 """
 import asyncio
 import json
-from app.core.logging import get_logger
-import os
+import sys
+import threading
 from pathlib import Path
 from typing import Optional
 
 from app.config import settings
+from app.core.llm_factory import chunk_text, get_llm
+from app.core.logging import get_logger
 
 logger = get_logger(__name__)
 
-# Configure litellm env vars at module load so PageIndex picks them up on import.
-# PageIndex uses litellm internally; OPENAI_API_KEY is the key it reads.
-_api_key = settings.llm_api_key or settings.openai_api_key
-if _api_key:
-    os.environ.setdefault("OPENAI_API_KEY", _api_key)
+# PageIndex summarises every section at once, which trips provider rate limits.
+_llm_slots = threading.BoundedSemaphore(4)
 
-# For OpenAI-compatible providers (e.g. Mistral), prefix the model with "openai/"
-# so litellm routes through the custom base URL set via litellm.api_base.
-_PAGEINDEX_MODEL = (
-    f"openai/{settings.llm_model}" if settings.llm_base_url else settings.llm_model
-)
+
+def _complete(model, prompt, chat_history=None, return_finish_reason=False):
+    """Stand-in for PageIndex's litellm call, so it uses the app's provider, key and limits."""
+    messages = [*(chat_history or []), {"role": "user", "content": prompt}]
+    with _llm_slots:
+        reply = get_llm(temperature=0).invoke(messages)
+    if not return_finish_reason:
+        return chunk_text(reply)
+    meta = reply.response_metadata
+    cut_off = (meta.get("stop_reason") or meta.get("finish_reason")) in ("max_tokens", "length")
+    return chunk_text(reply), "max_output_reached" if cut_off else "finished"
+
+
+async def _acomplete(model, prompt):
+    return await asyncio.to_thread(_complete, model, prompt)
 
 
 def _tree_path(source_id: str) -> Path:
@@ -36,14 +45,15 @@ def _tree_path(source_id: str) -> Path:
 
 def _build_tree_sync(file_path: str) -> dict:
     """Synchronous PageIndex call. Runs in asyncio.to_thread to avoid blocking."""
-    import litellm
-    from pageindex import ConfigLoader, page_index_main
+    from pageindex import ConfigLoader, page_index_main, utils
 
-    if settings.llm_base_url:
-        litellm.api_base = settings.llm_base_url
+    # page_index star-imports utils, so each module holds its own reference.
+    for module in (utils, sys.modules["pageindex.page_index"]):
+        module.llm_completion = _complete
+        module.llm_acompletion = _acomplete
+        module.count_tokens = lambda text, model=None: len(text or "") // 4
 
     opt = ConfigLoader().load()
-    opt.model = _PAGEINDEX_MODEL
     # PageIndex checks these against the STRING 'yes' (not truthiness); passing
     # Python True silently disables them, producing a tree with no node_id/summary/text
     # — which makes tree navigation impossible. Must be the string 'yes'.

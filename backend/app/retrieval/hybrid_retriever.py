@@ -135,41 +135,31 @@ async def retrieve(
         strategy = await classify_query(query, source_ids)
 
     chunks: list[RetrievedChunk] = []
-    strategy_used = strategy
-
-    if strategy == "pageindex":
+    if strategy != "vector":
         pi_sources = await _get_sources_with_pageindex(source_ids)
-        if pi_sources:
-            tasks = [
-                fetch_pageindex_chunks(doc_id, query, sid, stitle)
-                for doc_id, sid, stitle in pi_sources
-            ]
-            results = await asyncio.gather(*tasks)
-            chunks = [c for result in results for c in result]
-        strategy_used = "pageindex"
-
-    elif strategy == "vector":
-        chunks = await vector_search(query, source_ids, top_k)
-        strategy_used = "vector"
-
-    else:  # hybrid
-        pi_sources = await _get_sources_with_pageindex(source_ids)
-        pi_tasks = [
-            fetch_pageindex_chunks(doc_id, query, sid, stitle)
-            for doc_id, sid, stitle in pi_sources
+        # Web pages and some PDFs have no tree; only vector search can see those.
+        if len(pi_sources) < len(source_ids):
+            strategy = "hybrid"
+        searches = [
+            fetch_pageindex_chunks(doc_id, query, sid, title) for doc_id, sid, title in pi_sources
         ]
-        vec_task = vector_search(query, source_ids, top_k)
+        if strategy == "hybrid":
+            searches.append(vector_search(query, source_ids, top_k))
+        results = await asyncio.gather(*searches)
+        if strategy == "hybrid":
+            chunks = merge_results([c for r in results[:-1] for c in r], results[-1])
+        else:
+            chunks = [c for r in results for c in r]
 
-        all_results = await asyncio.gather(*pi_tasks, vec_task)
-        pi_chunks = [c for result in all_results[:-1] for c in result]
-        vec_chunks = all_results[-1]
-        chunks = merge_results(pi_chunks, vec_chunks)
-        strategy_used = "hybrid"
+    if not chunks:
+        # Also the fallback when section navigation finds nothing.
+        strategy = "vector"
+        chunks = await vector_search(query, source_ids, top_k)
 
     latency_ms = int((time.monotonic() - start_ms) * 1000)
 
     return RetrievalResult(
-        strategy_used=strategy_used,
+        strategy_used=strategy,
         chunks=chunks[:top_k],
         latency_ms=latency_ms,
     )
