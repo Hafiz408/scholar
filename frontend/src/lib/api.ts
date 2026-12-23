@@ -78,6 +78,14 @@ export class ApiError extends Error {
   }
 }
 
+/** What to show the user for a failed call: the server's own message, or something plain. */
+export function errorMessage(err: unknown): string {
+  if (err instanceof ApiError && err.status === 0) return "Can't reach Scholar. Check that it is running, then try again."
+  if (err instanceof ApiError && err.detail && err.status < 500) return err.detail
+  if (err instanceof ApiError && err.status === 502 && err.detail) return err.detail
+  return 'Something went wrong. Please try again.'
+}
+
 /**
  * Extracts a human-readable detail from a non-OK response body, handling:
  *   - the app's handled-error shape:    { "error": { "status", "detail" } }
@@ -298,8 +306,8 @@ export async function submitFinalTest(
 
 // ─── Notion export endpoint ───────────────────────────────────────────────────
 
-export async function exportToNotion(goalId: string): Promise<{ status: string }> {
-  return request<{ status: string }>(`/goals/${goalId}/export/notion`, { method: 'POST' })
+export async function exportToNotion(goalId: string): Promise<{ url: string }> {
+  return request<{ url: string }>(`/goals/${goalId}/export/notion`, { method: 'POST' })
 }
 
 // Re-export types used by other modules

@@ -8,7 +8,6 @@ import SessionNotes from '@/components/SessionNotes'
 import ChatPanel from '@/components/ChatPanel'
 import QuizPanel from '@/components/QuizPanel'
 import AdaptiveAlert from '@/components/AdaptiveAlert'
-import NotionExportButton from '@/components/NotionExportButton'
 import PageHeader from '@/components/ui/PageHeader'
 import Card from '@/components/ui/Card'
 import Button from '@/components/ui/Button'
@@ -118,10 +117,9 @@ export default function StudySessionPage() {
           disabled={!session.notes_markdown}
           title={session.notes_markdown ? undefined : 'Available once your notes are ready'}
         >
-          Start Quiz
+          {session.status === 'complete' ? 'Retake quiz' : 'Take quiz'}
         </Button>
       )}
-      <NotionExportButton goalId={session.goal_id} />
     </>
   )
 
@@ -144,7 +142,7 @@ export default function StudySessionPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone={statusTone}>{statusLabel}</Badge>
                 {quizScoreLabel && (
-                  <Badge tone={session.quiz_score! >= 0.7 ? 'success' : 'warning'}>
+                  <Badge tone={session.quiz_score! >= 0.65 ? 'success' : 'warning'}>
                     {quizScoreLabel}
                   </Badge>
                 )}
@@ -237,6 +235,7 @@ export default function StudySessionPage() {
               <QuizPanel
                 sessionId={sessionId}
                 goalId={session.goal_id}
+                bestScore={session.quiz_score}
                 onCompleted={refresh}
                 onFollowupAdded={(s) => setFollowupSession(s ?? null)}
               />

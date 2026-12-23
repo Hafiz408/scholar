@@ -12,13 +12,6 @@ interface CitationChipProps {
 }
 
 function CitationChip({ chunk, expanded, onToggle }: CitationChipProps) {
-  const methodLabel =
-    chunk.retrieval_method === 'pageindex'
-      ? 'PageIndex'
-      : chunk.retrieval_method === 'vector'
-      ? 'Vector'
-      : 'Hybrid'
-
   return (
     <div className="max-w-full">
       {/* The clickable chip */}
@@ -46,6 +39,7 @@ function CitationChip({ chunk, expanded, onToggle }: CitationChipProps) {
           <path d="M3 3.5A1.5 1.5 0 0 1 4.5 2h4.879a1.5 1.5 0 0 1 1.06.44l2.122 2.12A1.5 1.5 0 0 1 13 5.62V12.5A1.5 1.5 0 0 1 11.5 14h-7A1.5 1.5 0 0 1 3 12.5v-9Z" />
         </svg>
 
+        {chunk.number != null && <span className="font-semibold">[{chunk.number}]</span>}
         <span className="max-w-[14ch] truncate">{chunk.source_title}</span>
 
         {chunk.page_number != null && (
@@ -83,9 +77,6 @@ function CitationChip({ chunk, expanded, onToggle }: CitationChipProps) {
                 <span className="italic text-primary-500">{chunk.section_title}</span>
               </>
             )}
-            <span className="ml-auto shrink-0 rounded-full border border-primary-200 bg-white/70 px-2 py-0.5 text-[10px] font-medium text-primary-600">
-              {methodLabel}
-            </span>
           </div>
 
           {/* Excerpt text */}
@@ -94,18 +85,6 @@ function CitationChip({ chunk, expanded, onToggle }: CitationChipProps) {
           ) : (
             <p className="italic text-ink-muted">No excerpt available for this source.</p>
           )}
-
-          {/* Relevance score */}
-          <div className="mt-2 flex items-center gap-1.5 text-[10px] text-ink-muted">
-            <span>Relevance</span>
-            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-primary-100">
-              <div
-                className="h-full rounded-full bg-primary-400"
-                style={{ width: `${Math.round(Math.min(chunk.relevance_score, 1) * 100)}%` }}
-              />
-            </div>
-            <span>{Math.round(Math.min(chunk.relevance_score, 1) * 100)}%</span>
-          </div>
         </div>
       )}
     </div>
@@ -119,7 +98,7 @@ export default function CitationChips({ citations }: { citations: RetrievedChunk
 
   return (
     <div className="mt-2 flex flex-col gap-1.5">
-      <p className="text-xs font-medium text-ink-muted">Passages searched</p>
+      <p className="text-xs font-medium text-ink-muted">Sources</p>
       <div className="flex flex-wrap gap-1.5">
         {citations.map((chunk, i) => (
           <CitationChip

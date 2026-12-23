@@ -1,65 +1,128 @@
 'use client'
 
 import { useState } from 'react'
-import { generateFinalTest, submitFinalTest } from '@/lib/api'
-import type { TestQuestion, TestResult } from '@/types'
+import Link from 'next/link'
+import QuestionList from '@/components/QuestionList'
+import QuestionReview from '@/components/QuestionReview'
+import { Button, Card } from '@/components/ui'
+import { errorMessage, generateFinalTest, submitFinalTest } from '@/lib/api'
+import type { StudySession, TestQuestion, TestResult } from '@/types'
 
-type TestPhase = 'idle' | 'generating' | 'active' | 'results'
+const CONFETTI_COLORS = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#3b82f6', '#a855f7', '#ec4899']
 
-const CONFETTI_COLORS = ['#ef4444','#f97316','#eab308','#22c55e','#3b82f6','#a855f7','#ec4899']
+interface TestPanelProps {
+  goalId: string
+  goalComplete: boolean
+  sessions: StudySession[]
+  onCompleted: () => void
+}
 
-export default function TestPanel({ goalId }: { goalId: string }) {
-  const [phase, setPhase] = useState<TestPhase>('idle')
+export default function TestPanel({ goalId, goalComplete, sessions, onCompleted }: TestPanelProps) {
+  const [busy, setBusy] = useState(false)
   const [questions, setQuestions] = useState<TestQuestion[]>([])
-  const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>({})
+  const [answers, setAnswers] = useState<Record<number, number>>({})
   const [result, setResult] = useState<TestResult | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [showConfetti, setShowConfetti] = useState(false)
-  const [submitting, setSubmitting] = useState(false)
 
-  async function handleGenerate() {
-    setPhase('generating')
+  async function run(action: () => Promise<void>) {
+    setBusy(true)
     setError(null)
     try {
-      const qs = await generateFinalTest(goalId)
-      setQuestions(qs)
-      setPhase('active')
+      await action()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to generate test')
-      setPhase('idle')
-    }
-  }
-
-  async function handleSubmit() {
-    if (submitting || !allAnswered) return
-    setSubmitting(true)
-    setError(null)
-    const answers: Record<string, number> = {}
-    questions.forEach((q, i) => { answers[q.id] = selectedAnswers[i] })
-    try {
-      const testResult = await submitFinalTest(goalId, answers)
-      setResult(testResult)
-      setPhase('results')
-      if (testResult.goal_complete) {
-        setShowConfetti(true)
-        setTimeout(() => setShowConfetti(false), 3500)
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to submit test')
+      setError(errorMessage(err))
     } finally {
-      setSubmitting(false)
+      setBusy(false)
     }
   }
 
-  const allAnswered = questions.length > 0 && Object.keys(selectedAnswers).length === questions.length
-  const scorePercent = result ? Math.round(result.score * 100) : 0
-  const scoreColor = scorePercent >= 70 ? 'text-green-600' : scorePercent >= 50 ? 'text-yellow-500' : 'text-red-600'
+  const start = () =>
+    run(async () => {
+      const fresh = await generateFinalTest(goalId)
+      setQuestions(fresh)
+      setAnswers({})
+      setResult(null)
+    })
+
+  const submit = () =>
+    run(async () => {
+      setResult(
+        await submitFinalTest(goalId, Object.fromEntries(questions.map((q, i) => [q.id, answers[i]])))
+      )
+      onCompleted()
+    })
+
+  const unanswered = questions.length - Object.keys(answers).length
+  const review = sessions.filter((s) => result?.weak_session_numbers.includes(s.session_number))
 
   return (
-    <div className="mt-8 border rounded-lg p-6 bg-white">
-      <h2 className="text-lg font-semibold text-gray-800 mb-4">Final Test</h2>
+    <Card className="space-y-5">
+      <h2 className="font-serif text-lg font-semibold text-ink">Final test</h2>
 
-      {showConfetti && (
+      {!questions.length && (
+        <>
+          <p className="text-sm text-ink-soft">
+            {goalComplete
+              ? 'You passed this goal. You can take a fresh test for practice; it stays complete.'
+              : 'You finished every session. Score 70% or more on questions from the whole plan to complete this goal.'}
+          </p>
+          <Button onClick={start} disabled={busy} variant={goalComplete ? 'secondary' : 'primary'}>
+            {busy ? 'Writing your test, about 20 seconds…' : goalComplete ? 'Practise again' : 'Take final test'}
+          </Button>
+        </>
+      )}
+
+      {questions.length > 0 && !result && (
+        <>
+          <QuestionList
+            name="t"
+            questions={questions}
+            answers={answers}
+            onAnswer={(i, option) => setAnswers((prev) => ({ ...prev, [i]: option }))}
+          />
+          <Button onClick={submit} disabled={unanswered > 0 || busy}>
+            {busy ? 'Marking…' : unanswered ? `${unanswered} left to answer` : 'Submit test'}
+          </Button>
+        </>
+      )}
+
+      {result && (
+        <>
+          <div role="status">
+            <p className="font-serif text-4xl font-semibold text-ink">{Math.round(result.score * 100)}%</p>
+            <p className="mt-1 text-sm text-ink-soft">
+              {result.correct_count} of {result.total_questions} correct.{' '}
+              {result.goal_complete ? 'You passed. Goal complete!' : 'You need 70% to complete this goal.'}
+            </p>
+          </div>
+          {review.length > 0 && (
+            <div className="rounded-lg bg-warning-50 px-4 py-3 text-sm text-ink-soft">
+              <p className="font-medium text-ink">Worth reviewing</p>
+              <ul className="mt-1 list-inside list-disc">
+                {review.map((s) => (
+                  <li key={s.id}>
+                    <Link href={`/study/${s.id}`} className="text-primary-700 underline">
+                      Session {s.session_number}: {s.title}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <QuestionReview questions={questions} answers={answers} results={result.per_question} />
+          <Button onClick={start} disabled={busy} variant="secondary">
+            {busy ? 'Writing your test, about 20 seconds…' : 'Try a new test'}
+          </Button>
+        </>
+      )}
+
+      {error && (
+        <p role="alert" className="rounded-lg bg-danger-50 px-4 py-3 text-sm text-danger-700">
+          {error}
+        </p>
+      )}
+
+      {result?.goal_complete && (
         <div className="confetti-container" aria-hidden="true">
           {Array.from({ length: 20 }).map((_, i) => (
             <span
@@ -74,71 +137,6 @@ export default function TestPanel({ goalId }: { goalId: string }) {
           ))}
         </div>
       )}
-
-      {phase === 'idle' && (
-        <div className="flex flex-col items-start gap-3">
-          <p className="text-gray-600 text-sm">All sessions complete. Take the cumulative final test to mark this goal complete.</p>
-          <button onClick={handleGenerate} className="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 transition-colors text-sm">
-            Take Final Test
-          </button>
-        </div>
-      )}
-
-      {phase === 'generating' && (
-        <div className="flex items-center gap-3">
-          <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-indigo-600" />
-          <p className="text-gray-500 text-sm">Generating test questions...</p>
-        </div>
-      )}
-
-      {phase === 'active' && (
-        <div className="space-y-6">
-          {questions.map((q, i) => (
-            <div key={q.id} className="space-y-2">
-              <p className="font-medium text-sm text-gray-800">{i + 1}. {q.question} <span className="text-xs text-gray-400">(Session {q.session_number})</span></p>
-              <div className="space-y-1">
-                {q.options.map((opt, optIdx) => (
-                  <label key={optIdx} className="flex items-center gap-2 cursor-pointer">
-                    <input type="radio" name={`tq-${i}`} value={optIdx}
-                      checked={selectedAnswers[i] === optIdx}
-                      onChange={() => setSelectedAnswers(prev => ({ ...prev, [i]: optIdx }))}
-                      className="accent-indigo-600"
-                    />
-                    <span className="text-sm">{opt}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          ))}
-          <button onClick={handleSubmit} disabled={!allAnswered || submitting}
-            className="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed">
-            {submitting ? 'Submitting...' : 'Submit Test'}
-          </button>
-        </div>
-      )}
-
-      {phase === 'results' && result && (
-        <div className="space-y-4">
-          {result.goal_complete && (
-            <div className="bg-green-50 border border-green-300 rounded-lg px-4 py-3 text-green-800 font-semibold">
-              Goal Complete!
-            </div>
-          )}
-          <div className="text-center py-2">
-            <p className={`text-4xl font-bold ${scoreColor}`}>{scorePercent}%</p>
-            <p className="text-gray-500 text-sm mt-1">{result.correct_count} of {result.total_questions} correct</p>
-          </div>
-          {result.weak_session_numbers.length > 0 && (
-            <p className="text-sm text-gray-600">
-              Weak sessions: {result.weak_session_numbers.join(', ')} &mdash; consider reviewing these.
-            </p>
-          )}
-        </div>
-      )}
-
-      {error && (
-        <div className="mt-3 p-2 bg-red-50 border border-red-200 rounded text-sm text-red-600">{error}</div>
-      )}
-    </div>
+    </Card>
   )
 }

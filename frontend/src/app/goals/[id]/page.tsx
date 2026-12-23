@@ -1,9 +1,8 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
-import { getGoalPlan } from '@/lib/api'
-import ProgressBar from '@/components/ProgressBar'
+import { errorMessage, getGoalPlan } from '@/lib/api'
 import StudyPlan from '@/components/StudyPlan'
 import TestPanel from '@/components/TestPanel'
 import NotionExportButton from '@/components/NotionExportButton'
@@ -111,13 +110,12 @@ export default function GoalDetailPage() {
   const [plan, setPlan] = useState<StudyPlanType | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
+  const refresh = useCallback(() => {
     getGoalPlan(goalId)
       .then(setPlan)
-      .catch((err) => {
-        setError(err instanceof Error ? err.message : 'Failed to load goal')
-      })
+      .catch((err) => setError(errorMessage(err)))
   }, [goalId])
+  useEffect(refresh, [refresh])
 
   // ── Error ──
   if (error) {
@@ -192,7 +190,12 @@ export default function GoalDetailPage() {
       {/* ── Final test (shown only when all sessions are complete) ── */}
       {allSessionsComplete && (
         <div className="mt-6">
-          <TestPanel goalId={goalId} />
+          <TestPanel
+            goalId={goalId}
+            goalComplete={plan.goal.status === 'complete'}
+            sessions={plan.sessions}
+            onCompleted={refresh}
+          />
         </div>
       )}
     </div>
