@@ -55,6 +55,9 @@ Generate exactly {count} multiple-choice questions based on the provided notes.
 
 RULES:
 - Each question must have exactly 4 different options
+- Every wrong option must be false by the text, or no answer at all to the question. Test each one: a second true
+  reason, effect or description, or the right answer in other words, is not allowed. Prefer "what", "which" and
+  "what happens when" to "why", which often has several true answers
 - Each option makes one short claim. Leave out reasons and second clauses, unless the question asks why;
   extra words are where false details slip in. Reasons belong in the explanation
 - Write all four options at the same level of detail, with lengths in varied order: across the questions,
@@ -102,6 +105,9 @@ grounded ONLY in the provided context.
 RULES:
 - Each question must have exactly 4 different options, with one unambiguously correct
 - Check that every part of the correct option answers the question as asked
+- Every wrong option must be false by the text, or no answer at all to the question. Test each one: a second true
+  reason, effect or description, or the right answer in other words, is not allowed. Prefer "what", "which" and
+  "what happens when" to "why", which often has several true answers
 - Each option makes one short claim. Leave out reasons and second clauses, unless the question asks why;
   extra words are where false details slip in. Reasons belong in the explanation
 - Write all four options at the same level of detail, with lengths in varied order: across the questions,

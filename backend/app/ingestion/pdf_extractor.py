@@ -2,12 +2,16 @@ import re
 import threading
 
 import pypdfium2 as pdfium
+import pypdfium2.raw as pdfium_c
 from pypdfium2.raw import FPDF_PAGEOBJ_IMAGE
 
 _pdfium_lock = threading.Lock()  # PDFium is not thread-safe
 
 # Old TeX fonts put ligatures on control characters.
 _LIGATURES = {"\x0b": "ff", "\x0c": "fi", "\r": "fl", "\x0e": "ffi", "\x0f": "ffl"}
+
+
+DOT, ARROW = "\x00", "\x01"  # placeholders for misread symbols
 
 
 def _clean(text: str) -> str:
@@ -21,21 +25,27 @@ def _clean(text: str) -> str:
 
 
 def _page_text(page) -> str:
-    """The page's text, with full stops that old TeX maths fonts encode as colons put right.
+    """The page's text, with symbols that old TeX maths fonts put on other codes put right.
 
-    Such a "colon" is drawn as one dot, about as tall as it is wide: Heap.replace, not Heap : replace.
+    Those fonts store "." as ":" and an arrow as "!", so only the drawn shape tells them apart:
+    a dot is about as tall as it is wide, an arrow is wider than tall. Colons and exclamation
+    marks are long and thin, upright or sideways.
     """
     textpage = page.get_textpage()
-    chars = list(textpage.get_text_range())
-    if len(chars) == textpage.count_chars():  # otherwise positions don't line up
-        for i, char in enumerate(chars):
-            if char == ":":
-                left, bottom, right, top = textpage.get_charbox(i)
-                width, height = right - left, top - bottom
-                if 0 < width < 2 * height and height < 2 * width:  # sideways colons are wide
-                    chars[i] = "\x00"
-    text = re.sub(r"(?<=\w) \x00 ?(?=\w)", ".", "".join(chars))
-    return _clean(text.replace("\x00", "."))
+    text = textpage.get_text_range()
+    codes = [pdfium_c.FPDFText_GetUnicode(textpage.raw, i) for i in range(textpage.count_chars())]
+    for char, drawn, low, high in ((":", DOT, 0.5, 2), ("!", ARROW, 1.2, 3)):
+        shapes = []
+        for i in (i for i, code in enumerate(codes) if code == ord(char)):
+            left, bottom, right, top = textpage.get_charbox(i)
+            width, height = right - left, top - bottom
+            shapes.append(drawn if height > 0 and low < width / height < high else char)
+        if len(shapes) == text.count(char):  # the text leaves out some characters
+            text = re.sub(re.escape(char), lambda _: shapes.pop(0), text)
+    text = re.sub(rf"(?<=\w) {DOT} ?(?=\w)", ".", text).replace(DOT, ".")
+    # "Maps to" is drawn as a bar, stored as 7, joined to an arrow.
+    text = text.replace(f" 7{ARROW}", " ↦").replace(ARROW, "→")
+    return _clean(text)
 
 
 def _last_number(text: str) -> int | None:

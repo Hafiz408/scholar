@@ -53,18 +53,20 @@ def test_drops_printed_page_numbers_but_keeps_numbers_that_are_data(tmp_path):
     assert extract_pdf(str(path), 2, 2)[0][0]["text"].split() == ["Trees"]
 
 
-def test_dot_drawn_as_colon_becomes_a_full_stop():
-    """Old TeX maths fonts encode "." as ":"; only the drawn height tells them apart."""
+def test_symbols_of_old_tex_fonts_are_told_apart_by_shape(monkeypatch):
+    """Old TeX maths fonts store "." as ":" and an arrow as "!"; real ones are long and thin."""
     from unittest.mock import MagicMock
-    from app.ingestion.pdf_extractor import _page_text
+    from app.ingestion import pdf_extractor
 
-    text = "val x: int = Heap : top a : b"
-    dot, sideways = text.index(":", 6), text.rindex(":")
+    # (character, width, height) for each symbol, in order
+    text = "x: Heap : top a : b s1 7! n1 t ! u no!"
+    shapes = iter([(1, 5), (1.2, 1.2), (5, 1), (10, 6), (10, 6), (1, 8)])
     page = MagicMock()
     textpage = page.get_textpage.return_value
     textpage.get_text_range.return_value = text
-    textpage.count_chars.return_value = len(text)
-    textpage.get_charbox.side_effect = lambda i: (
-        (0, 0, 1.2, 1.2) if i == dot else (0, 0, 5.2, 1.2) if i == sideways else (0, 0, 1.2, 5.2)
+    textpage.count_chars.return_value = len(text) + 1  # one character the text leaves out
+    textpage.get_charbox.side_effect = lambda i: (0, 0, *next(shapes))
+    monkeypatch.setattr(
+        pdf_extractor.pdfium_c, "FPDFText_GetUnicode", lambda _, i: ord(("\x02" + text)[i])
     )
-    assert _page_text(page) == "val x: int = Heap.top a : b"
+    assert pdf_extractor._page_text(page) == "x: Heap.top a : b s1 ↦ n1 t → u no!"

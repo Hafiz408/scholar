@@ -48,8 +48,13 @@ async def _session_questions(
                 "content": f"Session topic: {session['topic']}\n\n{covered_elsewhere(other_topics)}Context:\n{context}",
             },
         ]
-        result = await asyncio.to_thread(_test_chain.invoke, messages)
-        questions = await pick_questions(result.questions, context, count)
+        questions: list[TestQuestion] = []
+        for _ in range(2):  # the answer check can reject most of a batch, so try once more
+            result = await asyncio.to_thread(_test_chain.invoke, messages)
+            batch = await pick_questions(result.questions, context, count)
+            questions = max(questions, batch, key=len)
+            if len(questions) == count:
+                break
     except Exception:
         logger.exception("Test questions failed for session %d", session["session_number"])
         return []
