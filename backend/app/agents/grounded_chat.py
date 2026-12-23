@@ -20,7 +20,8 @@ logger = get_logger(__name__)
 # ponytail: fixed window, summarise older turns if long threads lose important context
 MAX_HISTORY_MESSAGES = 100
 MAX_EARLIER_PASSAGES = 20
-MAX_CITED_CHARS = 3000
+MAX_CITED_CHARS = 6000  # a dense page
+VISUAL = "[Visual content"
 _thread_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 CITATION = re.compile(r"\s?\[(\d+(?:\s*,\s*\d+)*)\]")
 
@@ -58,9 +59,21 @@ async def whole_pages(chunks: list[RetrievedChunk], follow_on: int = 0) -> list[
     paged = list({(c.source_id, c.page_number): c for c in paged}.values())
     ranges = [{"source_id": c.source_id, "start": c.page_number, "end": c.page_number} for c in paged]
     texts = {(p["source_id"], p["page_number"]): p["text"] for p in await session_pages(json.dumps(ranges))}
-    ordered = paged + [c for c in wanted.values() if not c.page_number]
-    full = [c.model_copy(update={"content": texts.get((c.source_id, c.page_number)) or c.content}) for c in ordered]
-    return [c for c in full if c.content]
+    hits: dict[tuple, list[RetrievedChunk]] = {}
+    for c in chunks:
+        if c not in (same := hits.setdefault(_place(c.source_id, c.page_number, c.content), [])):
+            same.append(c)
+
+    full = []
+    for c in paged:
+        place = (c.source_id, c.page_number)
+        if text := texts.get(place):
+            # Descriptions of images are stored with the passages, not in the PDF's own text.
+            images = [h.content for h in hits.get(place, []) if VISUAL in h.content]
+            full.append(c.model_copy(update={"content": "\n".join([text, *images])}))
+        else:
+            full += hits.get(place, [])  # no PDF on disk, or too much text already
+    return full + [c for c in wanted.values() if not c.page_number]
 
 
 def earlier_passages(history: list[dict], source_ids: list[str], fresh: list) -> list[RetrievedChunk]:

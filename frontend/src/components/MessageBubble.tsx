@@ -31,7 +31,7 @@ export default function MessageBubble({ message, isStreaming = false }: MessageB
           <Markdown>{message.content}</Markdown>
         )}
         {isStreaming && (
-          <span className="animate-pulse text-xs text-ink-muted">{message.content ? '▋' : 'Searching your books…'}</span>
+          <span className="text-xs text-ink-muted">{message.content ? '▋' : 'Searching your books…'}</span>
         )}
       </div>
 

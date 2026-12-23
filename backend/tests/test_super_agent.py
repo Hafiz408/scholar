@@ -452,8 +452,10 @@ async def test_chat_reads_whole_pages_and_the_page_after(monkeypatch):
                               relevance_score=1, retrieval_method="vector")
 
     monkeypatch.setattr(grounded_chat, "session_pages", pages)
-    hits = [hit(4, "frag a"), hit(4, "frag b"), hit(None, "web text"), hit(8, "scan text")]
+    hits = [hit(4, "frag a"), hit(4, "[Visual content: a chart]"), hit(None, "web text"),
+            hit(8, "scan one"), hit(8, "scan two")]
     result = await grounded_chat.whole_pages(hits, follow_on=2)
     assert [(c.page_number, c.content) for c in result] == [
-        (4, "page four"), (5, "page five"), (8, "scan text"), (None, "web text"),
+        (4, "page four\n[Visual content: a chart]"), (5, "page five"),
+        (8, "scan one"), (8, "scan two"), (None, "web text"),
     ]
