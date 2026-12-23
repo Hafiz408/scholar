@@ -42,6 +42,9 @@ RULES:
 - If the answer is not in the context, say: "I don't have information about that in your study materials."
 - After each fact, cite the passage it came from by its number, like [2]. Use only numbers listed above
 - If you decline because the answer isn't there, cite nothing
+- You see only part of the books each turn. Take back an earlier answer only if the text above contradicts it,
+  never because its source isn't shown; then say you can't see that page now, not that the books lack it
+- Citation numbers were removed from your earlier answers here; the student still sees them, so don't mention it
 - Never mention "the context" or "passages" to the student; say "your study materials"
 - Add nothing the text doesn't state: don't expand abbreviations, explain causes or guess what else the book contains
 - Be concise and focused on the student's specific question

@@ -391,3 +391,21 @@ async def test_only_cited_passages_are_shown():
 
     assert await cited("Water moves [1]. Salt stays [3, 1].") == [(1, 1), (3, 3)]
     assert await cited("I don't have information about that.") == []
+
+
+def test_earlier_passages_keep_the_evidence_for_old_answers():
+    """Old answers stay grounded: recent first, no repeats, nothing from a deleted book."""
+    from app.agents.grounded_chat import earlier_passages
+    from app.models.schemas import RetrievedChunk
+
+    def cited(source_id, content):
+        return {"number": 1, "source_id": source_id, "source_title": "B", "content": content, "page_number": 4,
+                "section_title": None, "relevance_score": 0.5, "retrieval_method": "vector"}
+
+    history = [
+        {"role": "assistant", "content": "a", "citations": [cited("s1", "old"), cited("gone", "x")]},
+        {"role": "user", "content": "q"},
+        {"role": "assistant", "content": "b", "citations": [cited("s1", "new"), cited("s1", "fresh"), cited("s1", "old")]},
+    ]
+    fresh = [RetrievedChunk(source_id="s1", source_title="B", content="fresh", relevance_score=1, retrieval_method="vector")]
+    assert [c.content for c in earlier_passages(history, ["s1"], fresh)] == ["new", "old"]

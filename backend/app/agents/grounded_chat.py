@@ -10,12 +10,15 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from app.agents.prompts import CHAT_SYSTEM_PROMPT
 from app.core.llm_factory import chunk_text, get_llm
 from app.core.logging import get_logger
+from app.models.schemas import RetrievedChunk
 from app.retrieval.hybrid_retriever import retrieve
 
 logger = get_logger(__name__)
 
 # ponytail: fixed window, summarise older turns if long threads lose important context
 MAX_HISTORY_MESSAGES = 20
+MAX_EARLIER_PASSAGES = 10
+MAX_CITED_CHARS = 3000
 _thread_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 CITATION = re.compile(r"\s?\[(\d+(?:\s*,\s*\d+)*)\]")
 
@@ -30,6 +33,22 @@ def format_context(chunks) -> str:
         f"[{i}] (Source: {c.source_title}{f', p.{c.page_number}' if c.page_number else ''})\n{c.content}"
         for i, c in enumerate(chunks, 1)
     )
+
+
+def earlier_passages(history: list[dict], source_ids: list[str], fresh: list) -> list[RetrievedChunk]:
+    """Passages recent answers cited, newest first, that this turn's search didn't return.
+
+    Without them the model sees its old answers but not their evidence, and takes them back.
+    """
+    seen = {(c.source_id, c.content[:MAX_CITED_CHARS]) for c in fresh}
+    found = []
+    for m in reversed(history[-MAX_HISTORY_MESSAGES:]):
+        for c in m.get("citations") or []:
+            key = (c["source_id"], c["content"])
+            if c["source_id"] in source_ids and key not in seen:  # its book may be deleted
+                seen.add(key)
+                found.append(RetrievedChunk(**{k: v for k, v in c.items() if k != "number"}))
+    return found[:MAX_EARLIER_PASSAGES]
 
 
 def _config(thread_id: str) -> dict:
@@ -89,11 +108,12 @@ async def stream_grounded_chat(
         previous = next((m["content"] for m in reversed(history) if m["role"] == "user"), "")
         query = f"{previous}\n{message}" if previous and len(message) < 80 else message
         retrieval = await retrieve(query, source_ids, top_k=top_k)
+        chunks = retrieval.chunks + earlier_passages(history, source_ids, retrieval.chunks)
 
         prompt = [
             {
                 "role": "system",
-                "content": CHAT_SYSTEM_PROMPT.format(context=format_context(retrieval.chunks)),
+                "content": CHAT_SYSTEM_PROMPT.format(context=format_context(chunks)),
             },
             *(
                 # Old citation numbers would point at this turn's passages, so drop them.
@@ -114,13 +134,13 @@ async def stream_grounded_chat(
                 "number": i,
                 "source_id": c.source_id,
                 "source_title": c.source_title,
-                "content": c.content[:3000],
+                "content": c.content[:MAX_CITED_CHARS],
                 "page_number": c.page_number,
                 "section_title": c.section_title,
                 "relevance_score": c.relevance_score,
                 "retrieval_method": c.retrieval_method,
             }
-            for i, c in enumerate(retrieval.chunks, 1)
+            for i, c in enumerate(chunks, 1)
             if i in cited
         ]
         await save_messages(
