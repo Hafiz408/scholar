@@ -16,7 +16,7 @@ from app.retrieval.hybrid_retriever import retrieve
 logger = get_logger(__name__)
 
 # ponytail: fixed window, summarise older turns if long threads lose important context
-MAX_HISTORY_MESSAGES = 20
+MAX_HISTORY_MESSAGES = 100
 MAX_EARLIER_PASSAGES = 20
 MAX_CITED_CHARS = 3000
 _thread_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
@@ -49,6 +49,26 @@ def earlier_passages(history: list[dict], source_ids: list[str], fresh: list) ->
                 seen.add(key)
                 found.append(RetrievedChunk(**{k: v for k, v in c.items() if k != "number"}))
     return found[:MAX_EARLIER_PASSAGES]
+
+
+def chat_notes(history: list[dict], source_ids: list[str]) -> str:
+    """What the model can't see about this chat, so it doesn't deny or disown what it said."""
+    notes = ""
+    if len(history) >= MAX_HISTORY_MESSAGES:
+        notes += (
+            "\nThis chat is longer than what you see: its earliest messages are missing. If asked about "
+            "something you can't find, say you can't see that far back, never that it wasn't said.\n"
+        )
+    removed = {
+        c["source_title"] for m in history for c in m.get("citations") or [] if c["source_id"] not in source_ids
+    }
+    if removed:
+        notes += (
+            f"\nThe student has since removed these books: {', '.join(sorted(removed))}. Earlier answers from them "
+            "were right at the time, so don't call them wrong. If asked, say the book was removed and you can no "
+            "longer check it. Don't give its facts as coming from the current materials.\n"
+        )
+    return notes
 
 
 def renumber(message: dict, numbers: dict) -> str:
@@ -134,7 +154,8 @@ async def stream_grounded_chat(
         prompt = [
             {
                 "role": "system",
-                "content": CHAT_SYSTEM_PROMPT.format(context=format_context(chunks)),
+                "content": CHAT_SYSTEM_PROMPT.format(context=format_context(chunks))
+                + chat_notes(history, source_ids),
             },
             *(
                 {"role": m["role"], "content": renumber(m, numbers)}

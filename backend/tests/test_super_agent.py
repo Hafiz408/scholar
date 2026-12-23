@@ -424,3 +424,12 @@ def test_old_citations_are_renumbered_to_this_turns_passages():
     }
     assert renumber(message, {("s", "b"): 7}) == "One [7]. Two [7]. Three."
     assert renumber({"role": "user", "content": "what is a[1]?"}, {}) == "what is a[1]?"
+
+
+def test_chat_notes_mention_hidden_messages_and_removed_books():
+    from app.agents.grounded_chat import MAX_HISTORY_MESSAGES, chat_notes
+
+    cited = {"role": "assistant", "content": "a", "citations": [{"source_id": "gone", "source_title": "Bio"}]}
+    assert chat_notes([cited], ["gone"]) == ""
+    assert "Bio" in chat_notes([cited], ["other"])
+    assert "earliest messages are missing" in chat_notes([cited] * MAX_HISTORY_MESSAGES, ["gone"])
