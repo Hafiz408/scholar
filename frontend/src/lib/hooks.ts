@@ -20,7 +20,11 @@ export function useGoals() {
 }
 
 export function useSources() {
-  return useSWR('sources', () => listSources())
+  return useSWR('sources', () => listSources(), {
+    // Check often only while a book is still being read.
+    refreshInterval: (sources) =>
+      sources?.some((s) => s.status !== 'ready' && s.status !== 'failed') ? 2000 : 0,
+  })
 }
 
 export function useSuperThreads() {

@@ -19,7 +19,6 @@ const fraunces = Fraunces({
 });
 
 export const metadata: Metadata = {
-  title: "Scholar",
   description: "Your AI-powered study companion",
 };
 
@@ -30,9 +29,15 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={`${inter.variable} ${fraunces.variable}`}>
-      <body className="flex h-screen overflow-hidden bg-surface font-sans text-ink-soft antialiased">
+      <body className="flex h-dvh flex-col overflow-hidden md:flex-row bg-surface font-sans text-ink-soft antialiased">
+        <a
+          href="#main"
+          className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-surface-card focus:px-4 focus:py-2 focus:shadow-lift"
+        >
+          Skip to content
+        </a>
         <Nav />
-        <main className="h-full flex-1 overflow-auto">{children}</main>
+        <main id="main" tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-auto focus:outline-none">{children}</main>
       </body>
     </html>
   );

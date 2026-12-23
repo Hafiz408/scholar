@@ -1,13 +1,17 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { useParams } from 'next/navigation'
-import { errorMessage, getGoalPlan } from '@/lib/api'
+import { useParams, useRouter } from 'next/navigation'
+import { mutate } from 'swr'
+import { dueLabel } from '@/lib/goals'
+import { deleteGoal, errorMessage, getGoalPlan } from '@/lib/api'
 import StudyPlan from '@/components/StudyPlan'
 import TestPanel from '@/components/TestPanel'
 import NotionExportButton from '@/components/NotionExportButton'
 import {
+  Button,
   Card,
+  ErrorState,
   PageHeader,
   ProgressRing,
   Skeleton,
@@ -76,7 +80,7 @@ function ProgressSummary({ completed, total, avgQuizScore }: ProgressSummaryProp
 
 function DetailSkeleton() {
   return (
-    <div className="mx-auto max-w-2xl px-8 py-8 space-y-6">
+    <div className="page max-w-2xl space-y-6">
       {/* Header skeleton */}
       <div className="space-y-3 mb-8">
         <Skeleton className="h-4 w-28" />
@@ -106,24 +110,38 @@ function DetailSkeleton() {
 
 export default function GoalDetailPage() {
   const { id: goalId } = useParams<{ id: string }>()
+  const router = useRouter()
 
   const [plan, setPlan] = useState<StudyPlanType | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const refresh = useCallback(() => {
     getGoalPlan(goalId)
-      .then(setPlan)
+      .then((loaded) => {
+        setPlan(loaded)
+        setError(null)
+      })
       .catch((err) => setError(errorMessage(err)))
   }, [goalId])
   useEffect(refresh, [refresh])
 
+  async function handleDelete() {
+    if (!window.confirm('Delete this goal with its notes, quiz scores and chats? This cannot be undone.')) return
+    try {
+      await deleteGoal(goalId)
+      await mutate('goals')
+      router.push('/goals')
+    } catch (err) {
+      window.alert(errorMessage(err))
+    }
+  }
+
   // ── Error ──
   if (error) {
     return (
-      <div className="mx-auto max-w-2xl px-8 py-8">
-        <p className="text-sm text-danger-600">
-          Failed to load goal: {error}
-        </p>
+      <div className="page max-w-2xl">
+        <PageHeader title="Goal" />
+        <ErrorState message={error} onRetry={refresh} back={{ href: '/goals', label: 'All goals' }} />
       </div>
     )
   }
@@ -153,15 +171,20 @@ export default function GoalDetailPage() {
       : null
 
   return (
-    <div className="mx-auto max-w-2xl px-8 py-8">
+    <div className="page max-w-2xl">
       {/* ── Page header ── */}
       <PageHeader
         title={plan.goal.title}
-        subtitle={plan.goal.topic}
+        subtitle={plan.goal.status === 'complete' ? plan.goal.topic : `${plan.goal.topic} · ${dueLabel(plan.goal)}`}
         breadcrumbs={[
           { label: 'Goals', href: '/goals' },
           { label: plan.goal.title },
         ]}
+        actions={
+          <Button variant="ghost" size="sm" onClick={handleDelete}>
+            Delete goal
+          </Button>
+        }
       />
 
       {/* ── Overall progress summary ── */}
@@ -174,7 +197,7 @@ export default function GoalDetailPage() {
       {/* ── Study sessions ── */}
       <section className="mt-8">
         <h2 className="mb-4 font-serif text-lg font-semibold text-ink">
-          Study Sessions
+          Study sessions
         </h2>
         <StudyPlan sessions={plan.sessions} />
       </section>

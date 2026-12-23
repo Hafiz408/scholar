@@ -39,12 +39,6 @@ export interface QuizSubmissionRequest {
   answers: Record<string, number> // question_id -> selected_index (0-3)
 }
 
-export interface IngestionStatus {
-  source_id: string
-  status: string
-  error?: string | null
-}
-
 // ─── Error handling ───────────────────────────────────────────────────────────
 
 /**
@@ -196,35 +190,8 @@ export async function uploadSource(
   })
 }
 
-export async function getSourceStatus(sourceId: string): Promise<IngestionStatus> {
-  return request<IngestionStatus>(`/knowledge/${sourceId}/status`)
-}
-
 export async function deleteSource(sourceId: string): Promise<void> {
-  // Accept 204 as success; 404 is also treated as success (already deleted)
-  let res: Response
-  try {
-    res = await fetch(`${API_BASE}/knowledge/${sourceId}`, { method: 'DELETE' })
-  } catch (err) {
-    logger.error(`[api] DELETE /knowledge/${sourceId} — network error`, err)
-    throw new ApiError({
-      status: 0,
-      detail: err instanceof Error ? err.message : 'network request failed',
-      method: 'DELETE',
-      path: `/knowledge/${sourceId}`,
-    })
-  }
-
-  if (res.ok || res.status === 204 || res.status === 404) return
-
-  const detail = await extractDetail(res)
-  logger.error(`[api] DELETE /knowledge/${sourceId} — ${res.status}`, detail)
-  throw new ApiError({
-    status: res.status,
-    detail,
-    method: 'DELETE',
-    path: `/knowledge/${sourceId}`,
-  })
+  return request<void>(`/knowledge/${sourceId}`, { method: 'DELETE' })
 }
 
 // ─── Goals endpoints ─────────────────────────────────────────────────────────
@@ -235,6 +202,10 @@ export async function createGoal(data: CreateGoalRequest): Promise<CreateGoalRes
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   })
+}
+
+export async function deleteGoal(goalId: string): Promise<void> {
+  return request<void>(`/goals/${goalId}`, { method: 'DELETE' })
 }
 
 export async function getGoalPlan(goalId: string): Promise<StudyPlan> {
@@ -250,6 +221,10 @@ export async function listGoals(): Promise<GoalSummary[]> {
 
 export async function listSuperThreads(): Promise<SuperThreadSummary[]> {
   return request<SuperThreadSummary[]>('/super/threads')
+}
+
+export async function deleteSuperThread(threadId: string): Promise<void> {
+  return request<void>(`/super/threads/${threadId}`, { method: 'DELETE' })
 }
 
 export async function getSuperThread(threadId: string): Promise<SuperThreadDetail> {

@@ -2,6 +2,8 @@
 
 import Link from 'next/link'
 import { useGoals } from '@/lib/hooks'
+import { errorMessage } from '@/lib/api'
+import ErrorState from '@/components/ui/ErrorState'
 import Skeleton from '@/components/ui/Skeleton'
 import GoalCard from './GoalCard'
 
@@ -12,7 +14,7 @@ const MAX_VISIBLE = 4
  * Skeleton loading states and a graceful empty state.
  */
 export default function ActiveGoals() {
-  const { data, isLoading, error } = useGoals()
+  const { data, isLoading, error, mutate } = useGoals()
 
   const activeGoals = data
     ? data.filter((g) => g.status !== 'complete').slice(0, MAX_VISIBLE)
@@ -38,11 +40,7 @@ export default function ActiveGoals() {
       </div>
 
       {/* Error state */}
-      {error && (
-        <p className="text-sm text-danger-600">
-          Could not load goals. Please try refreshing the page.
-        </p>
-      )}
+      {error && <ErrorState message={errorMessage(error)} onRetry={() => mutate()} />}
 
       {/* Loading skeletons */}
       {isLoading && !error && (

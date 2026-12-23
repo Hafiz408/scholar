@@ -66,7 +66,7 @@ export default function ChatPanel({ sessionId }: ChatPanelProps) {
   return (
     <div className="flex h-full flex-col gap-3">
       {/* Messages list */}
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1" role="log" aria-label="Chat messages">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1" tabIndex={0} role="region" aria-label="Chat messages">
         {messages.length === 0 && (
           <p className="mt-6 text-center text-sm text-ink-muted">
             Ask a question about your study material.
@@ -77,6 +77,9 @@ export default function ChatPanel({ sessionId }: ChatPanelProps) {
         ))}
         <div ref={messagesEndRef} />
       </div>
+      <p role="status" className="sr-only">
+        {streaming ? 'Scholar is answering' : messages.length > 0 ? 'Answer ready' : ''}
+      </p>
 
       {/* Input area */}
       <div className="flex shrink-0 gap-2 border-t border-surface-border pt-3">
@@ -92,7 +95,7 @@ export default function ChatPanel({ sessionId }: ChatPanelProps) {
           aria-label="Ask a question about this session"
           placeholder="Ask a question…"
           className={[
-            'flex-1 rounded-xl border border-surface-border bg-surface-subtle px-3.5 py-2 text-sm text-ink-soft',
+            'flex-1 rounded-xl border border-surface-ring bg-surface-subtle px-3.5 py-2 text-base text-ink-soft md:text-sm',
             'placeholder:text-ink-muted',
             'focus:border-primary-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary-400/30',
             'disabled:cursor-not-allowed disabled:opacity-50',

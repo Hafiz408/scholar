@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
-import { getSession } from '@/lib/api'
+import { errorMessage, getSession } from '@/lib/api'
 import type { StudySession } from '@/types'
 import SessionNotes from '@/components/SessionNotes'
 import ChatPanel from '@/components/ChatPanel'
@@ -12,6 +12,7 @@ import PageHeader from '@/components/ui/PageHeader'
 import Card from '@/components/ui/Card'
 import Button from '@/components/ui/Button'
 import Badge from '@/components/ui/Badge'
+import ErrorState from '@/components/ui/ErrorState'
 import Skeleton from '@/components/ui/Skeleton'
 
 type Mode = 'study' | 'quiz'
@@ -27,31 +28,27 @@ export default function StudySessionPage() {
   const [session, setSession] = useState<StudySession | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [mode, setMode] = useState<Mode>('study')
+  // Small screens show one pane at a time.
+  const [pane, setPane] = useState<'notes' | 'chat'>('notes')
   // undefined = not triggered, null = triggered with no session data
   const [followupSession, setFollowupSession] = useState<StudySession | null | undefined>(undefined)
 
   const refresh = useCallback(() => {
     getSession(sessionId)
-      .then(setSession)
-      .catch((err) => setLoadError(err.detail ?? 'This session could not be loaded.'))
+      .then((loaded) => {
+        setSession(loaded)
+        setLoadError(null)
+      })
+      .catch((err) => setLoadError(errorMessage(err)))
   }, [sessionId])
   useEffect(refresh, [refresh])
 
   // ── Error state ──────────────────────────────────────────────────────────────
   if (loadError) {
     return (
-      <div className="mx-auto max-w-3xl px-6 py-12">
-        <PageHeader
-          title="Study Session"
-          breadcrumbs={[
-            { label: 'Goals', href: '/goals' },
-            { label: 'Study plan' },
-            { label: 'Session' },
-          ]}
-        />
-        <Card className="border-danger-500/30 bg-danger-50">
-          <p className="text-sm font-medium text-danger-600">{loadError}</p>
-        </Card>
+      <div className="page max-w-3xl">
+        <PageHeader title="Study session" />
+        <ErrorState message={loadError} onRetry={refresh} back={{ href: '/goals', label: 'All goals' }} />
       </div>
     )
   }
@@ -99,7 +96,7 @@ export default function StudySessionPage() {
       ? 'In progress'
       : session.status === 'complete'
       ? 'Complete'
-      : 'Pending'
+      : 'New'
 
   const quizScoreLabel =
     session.quiz_score !== undefined && session.quiz_score !== null
@@ -127,12 +124,11 @@ export default function StudySessionPage() {
   return (
     <div className="flex h-full flex-col overflow-hidden">
       {/* ── Scrollable header + content area ──────────────────────────────── */}
-      <div className="flex h-full flex-col overflow-hidden px-6 pt-6">
+      <div className="flex h-full flex-col overflow-hidden px-4 pt-4 md:px-6 md:pt-6">
         {/* Header */}
         <div className="shrink-0">
           <PageHeader
             title={session.title}
-            subtitle={session.topic}
             breadcrumbs={[
               { label: 'Goals', href: '/goals' },
               { label: 'Study plan', href: `/goals/${session.goal_id}` },
@@ -163,14 +159,30 @@ export default function StudySessionPage() {
         )}
 
         {/* ── STUDY MODE: two-pane split ─────────────────────────────────── */}
+        {mode === 'study' && (
+          <div className="mb-3 grid shrink-0 grid-cols-2 gap-1 rounded-xl bg-surface-ring/50 p-1 lg:hidden">
+            {(['notes', 'chat'] as const).map((p) => (
+              <button
+                key={p}
+                type="button"
+                aria-pressed={pane === p}
+                onClick={() => setPane(p)}
+                className={`rounded-lg py-2 text-sm font-medium ${pane === p ? 'bg-surface-card text-ink shadow-soft' : 'text-ink-soft'}`}
+              >
+                {p === 'notes' ? 'Notes' : 'Ask Scholar'}
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* Hidden rather than unmounted, so chat and quiz answers survive switching */}
           <div className={mode === 'study' ? 'grid min-h-0 flex-1 grid-cols-1 gap-4 pb-6 lg:grid-cols-2' : 'hidden'}>
             {/* Left pane — Notes */}
-            <Card className="flex min-h-0 flex-col overflow-hidden p-0">
+            <Card className={`flex min-h-0 flex-col overflow-hidden p-0 ${pane === 'notes' ? '' : 'max-lg:hidden'}`}>
               {/* Pane header */}
-              <div className="flex shrink-0 items-center justify-between border-b border-surface-border px-5 py-3">
+              <div className="flex shrink-0 items-center justify-between border-b border-surface-border px-5 py-3 max-lg:hidden">
                 <h2 className="font-serif text-base font-semibold text-ink">
-                  Session Notes
+                  Notes
                 </h2>
                 {session.estimated_minutes && (
                   <span className="text-xs text-ink-muted">
@@ -179,7 +191,7 @@ export default function StudySessionPage() {
                 )}
               </div>
               {/* Scrollable notes body */}
-              <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+              <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="Session notes">
                 <SessionNotes
                   sessionId={sessionId}
                   initialNotes={session.notes_markdown ?? null}
@@ -189,9 +201,9 @@ export default function StudySessionPage() {
             </Card>
 
             {/* Right pane — Chat */}
-            <Card className="flex min-h-0 flex-col overflow-hidden p-0">
+            <Card className={`flex min-h-0 flex-col overflow-hidden p-0 ${pane === 'chat' ? '' : 'max-lg:hidden'}`}>
               {/* Pane header */}
-              <div className="flex shrink-0 items-center border-b border-surface-border px-5 py-3">
+              <div className="flex shrink-0 items-center border-b border-surface-border px-5 py-3 max-lg:hidden">
                 <h2 className="font-serif text-base font-semibold text-ink">
                   Ask Scholar
                 </h2>
@@ -231,7 +243,7 @@ export default function StudySessionPage() {
             </div>
 
             {/* Quiz card — full width, scrollable */}
-            <Card className="min-h-0 flex-1 overflow-y-auto p-6">
+            <Card className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
               <QuizPanel
                 sessionId={sessionId}
                 goalId={session.goal_id}

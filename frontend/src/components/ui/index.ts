@@ -22,3 +22,6 @@ export { default as ProgressRing } from './ProgressRing'
 export type { ProgressRingProps } from './ProgressRing'
 
 export { default as Nav } from './Nav'
+
+export { default as LinkButton } from './LinkButton'
+export { default as ErrorState } from './ErrorState'

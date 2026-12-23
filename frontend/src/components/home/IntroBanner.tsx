@@ -75,13 +75,6 @@ export default function IntroBanner() {
           </svg>
         </button>
       </div>
-
-      <button
-        onClick={dismiss}
-        className="mt-3 text-xs font-medium text-primary-600 transition-colors hover:text-primary-700 focus:outline-none focus-visible:underline"
-      >
-        Got it, let me start →
-      </button>
     </div>
   )
 }

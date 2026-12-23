@@ -1,270 +1,155 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState } from 'react'
 import { useDropzone } from 'react-dropzone'
-import {
-  listSources,
-  uploadSource,
-  getSourceStatus,
-  deleteSource,
-} from '@/lib/api'
-import type { KnowledgeSource, IngestionStatus } from '@/types'
+import { Badge, Button, Card, ErrorState, LinkButton, Skeleton } from '@/components/ui'
+import { deleteSource, errorMessage, uploadSource } from '@/lib/api'
+import { useSources } from '@/lib/hooks'
+import type { KnowledgeSource } from '@/types'
 
-// ─── StatusPill ──────────────────────────────────────────────────────────────
-
-const STATUS_COLORS: Record<string, string> = {
-  pending: 'bg-gray-100 text-gray-600',
-  indexing_pageindex: 'bg-blue-100 text-blue-600',
-  indexing_vectors: 'bg-yellow-100 text-yellow-600',
-  ready: 'bg-green-100 text-green-700',
-  failed: 'bg-red-100 text-red-600',
-}
-
-function StatusPill({ status }: { status: IngestionStatus }) {
-  const colorClass = STATUS_COLORS[status] ?? 'bg-gray-100 text-gray-600'
-  return (
-    <span className={`px-2 py-1 rounded-full text-xs font-medium ${colorClass}`}>
-      {status.replace(/_/g, ' ')}
-    </span>
-  )
-}
-
-// ─── KnowledgeUpload ─────────────────────────────────────────────────────────
+const STATUS = {
+  pending: { label: 'Reading…', tone: 'info' },
+  indexing_pageindex: { label: 'Reading…', tone: 'info' },
+  indexing_vectors: { label: 'Preparing…', tone: 'info' },
+  ready: { label: 'Ready', tone: 'success' },
+  failed: { label: "Couldn't add", tone: 'danger' },
+} as const
 
 export default function KnowledgeUpload() {
-  const [sources, setSources] = useState<KnowledgeSource[]>([])
-  const [pendingSourceIds, setPendingSourceIds] = useState<string[]>([])
-  const [urlInput, setUrlInput] = useState('')
-  const [uploading, setUploading] = useState(false)
+  const { data: sources, error: loadError, mutate } = useSources()
+  const [url, setUrl] = useState('')
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  // Load sources on mount
-  useEffect(() => {
-    listSources()
-      .then((data) => {
-        setSources(data)
-        const pending = data
-          .filter((s) => s.status !== 'ready' && s.status !== 'failed')
-          .map((s) => s.id)
-        setPendingSourceIds(pending)
-      })
-      .catch((err) => setError(String(err)))
-  }, [])
-
-  // Poll pending sources every 3000ms
-  useEffect(() => {
-    if (!pendingSourceIds.length) return
-
-    const interval = setInterval(async () => {
-      try {
-        const updates = await Promise.all(
-          pendingSourceIds.map((id) => getSourceStatus(id))
-        )
-        setSources((prev) =>
-          prev.map((s) => {
-            const update = updates.find((u) => u.source_id === s.id)
-            return update ? { ...s, status: update.status as IngestionStatus, error: update.error } : s
-          })
-        )
-        setPendingSourceIds((prev) =>
-          prev.filter((id) => {
-            const s = updates.find((u) => u.source_id === id)
-            return s && s.status !== 'ready' && s.status !== 'failed'
-          })
-        )
-      } catch {
-        // Polling errors are non-fatal — keep retrying
-      }
-    }, 3000)
-
-    return () => clearInterval(interval)
-  }, [pendingSourceIds])
-
-  // Handle file drop
-  const onDrop = useCallback(
-    async (acceptedFiles: File[]) => {
-      if (!acceptedFiles.length) return
-      setUploading(true)
-      setError(null)
-      try {
-        const formData = new FormData()
-        formData.append('file', acceptedFiles[0])
-        // Do NOT set Content-Type — browser sets multipart boundary automatically
-        const result = await uploadSource(formData)
-        setPendingSourceIds((prev) =>
-          prev.includes(result.source_id) ? prev : [...prev, result.source_id]
-        )
-        setSources((prev) =>
-          prev.some((s) => s.id === result.source_id)
-            ? prev
-            : [
-                ...prev,
-                {
-                  id: result.source_id,
-                  title: acceptedFiles[0].name,
-                  source_type: 'pdf',
-                  page_count: 0,
-                  status: 'pending',
-                  created_at: new Date().toISOString(),
-                } as KnowledgeSource,
-              ]
-        )
-      } catch (err) {
-        setError(`Upload failed: ${String(err)}`)
-      } finally {
-        setUploading(false)
-      }
-    },
-    []
-  )
-
-  const { getRootProps, getInputProps, isDragActive } = useDropzone({
-    accept: { 'application/pdf': ['.pdf'] },
-    maxSize: 50 * 1024 * 1024,
-    multiple: false,
-    onDrop,
-    onDropRejected: (rejections) => {
-      const reason = rejections[0]?.errors[0]?.message ?? 'File rejected'
-      setError(`Upload rejected: ${reason} (PDF only, up to 50 MB)`)
-    },
-  })
-
-  // Handle URL submit
-  async function handleUrlSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    if (!urlInput.trim()) return
-    setUploading(true)
+  async function run(action: () => Promise<unknown>) {
+    setBusy(true)
     setError(null)
     try {
-      const formData = new FormData()
-      formData.append('url', urlInput.trim())
-      const result = await uploadSource(formData)
-      setPendingSourceIds((prev) =>
-        prev.includes(result.source_id) ? prev : [...prev, result.source_id]
-      )
-      setSources((prev) =>
-        prev.some((s) => s.id === result.source_id)
-          ? prev
-          : [
-              ...prev,
-              {
-                id: result.source_id,
-                title: urlInput.trim(),
-                source_type: 'url',
-                url: urlInput.trim(),
-                page_count: 0,
-                status: 'pending',
-                created_at: new Date().toISOString(),
-              } as KnowledgeSource,
-            ]
-      )
-      setUrlInput('')
+      await action()
+      await mutate()
     } catch (err) {
-      setError(`URL submit failed: ${String(err)}`)
+      setError(errorMessage(err))
     } finally {
-      setUploading(false)
+      setBusy(false)
     }
   }
 
-  // Handle delete
-  async function handleDelete(sourceId: string) {
-    try {
-      await deleteSource(sourceId)
-      setSources((prev) => prev.filter((s) => s.id !== sourceId))
-      setPendingSourceIds((prev) => prev.filter((id) => id !== sourceId))
-    } catch (err) {
-      setError(`Delete failed: ${String(err)}`)
+  function upload(field: 'file' | 'url', value: File | string) {
+    const form = new FormData()
+    form.append(field, value)
+    return run(() => uploadSource(form))
+  }
+
+  const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
+    accept: { 'application/pdf': ['.pdf'] },
+    maxSize: 50 * 1024 * 1024,
+    multiple: false,
+    disabled: busy,
+    noClick: true, // the button inside opens the file picker
+    noKeyboard: true,
+    onDropAccepted: ([file]) => upload('file', file),
+    onDropRejected: () => setError('Choose a PDF of up to 50 MB.'),
+  })
+
+  function remove(source: KnowledgeSource) {
+    if (window.confirm(`Remove "${source.title}"? This can't be undone.`)) {
+      run(() => deleteSource(source.id))
     }
   }
 
   return (
     <div className="space-y-6">
-      {/* Error banner */}
-      {error && (
-        <div className="p-3 rounded-md bg-red-50 text-red-700 text-sm">
-          {error}
-          <button
-            className="ml-2 underline"
-            onClick={() => setError(null)}
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {/* Dropzone */}
       <div
         {...getRootProps()}
-        className={`border-2 border-dashed rounded-lg p-8 text-center cursor-pointer transition-colors ${
+        className={[
+          'rounded-xl border-2 border-dashed p-8 text-center transition-colors',
           isDragActive
-            ? 'border-blue-400 bg-blue-50'
-            : 'border-gray-300 hover:border-blue-400 hover:bg-gray-50'
-        }`}
+            ? 'border-primary-500 bg-primary-50'
+            : 'border-surface-ring bg-surface-card',
+        ].join(' ')}
       >
-        <input {...getInputProps()} />
-        {uploading ? (
-          <p className="text-gray-500">Uploading...</p>
-        ) : isDragActive ? (
-          <p className="text-blue-600 font-medium">Drop the PDF here</p>
-        ) : (
-          <div>
-            <p className="text-gray-600 font-medium">
-              Drag and drop a PDF here, or click to select
-            </p>
-            <p className="text-gray-400 text-sm mt-1">PDF files up to 50 MB</p>
-          </div>
-        )}
+        <input {...getInputProps({ 'aria-label': 'PDF file' })} />
+        <Button onClick={open} disabled={busy}>
+          {busy ? 'Uploading…' : 'Choose a PDF'}
+        </Button>
+        <p className="mt-3 font-medium text-ink">{isDragActive ? 'Drop it here' : 'or drop one here'}</p>
+        <p className="mt-1 text-sm text-ink-muted">Up to 50 MB, with text you can select (not a scan)</p>
       </div>
 
-      {/* URL field */}
-      <form onSubmit={handleUrlSubmit} className="flex gap-2">
-        <input
-          type="url"
-          value={urlInput}
-          onChange={(e) => setUrlInput(e.target.value)}
-          placeholder="https://example.com/article"
-          className="flex-1 border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          disabled={uploading}
-        />
-        <button
-          type="submit"
-          disabled={uploading || !urlInput.trim()}
-          className="px-4 py-2 bg-blue-600 text-white text-sm rounded-md hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          Add URL
-        </button>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (url.trim()) upload('url', url.trim()).then(() => setUrl(''))
+        }}
+      >
+        <label htmlFor="source-url" className="mb-1 block text-sm font-medium text-ink">
+          Or add a web page
+        </label>
+        <div className="flex gap-2">
+          <input
+            id="source-url"
+            type="url"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://"
+            className="field"
+          />
+          <Button type="submit" variant="secondary" disabled={busy || !url.trim()}>
+            Add
+          </Button>
+        </div>
       </form>
 
-      {/* Source list */}
-      <div className="space-y-2">
-        {sources.length === 0 ? (
-          <p className="text-gray-400 text-sm text-center py-4">
-            No sources yet. Upload a PDF or add a URL above.
-          </p>
+      {error && <ErrorState message={error} />}
+
+      <section aria-labelledby="sources-heading">
+        <h2 id="sources-heading" className="mb-3 font-serif text-lg font-semibold text-ink">
+          Your sources
+        </h2>
+        {loadError ? (
+          <ErrorState message={errorMessage(loadError)} onRetry={() => mutate()} />
+        ) : !sources ? (
+          <Skeleton className="h-16 w-full" />
+        ) : sources.length === 0 ? (
+          <p className="text-sm text-ink-muted">Nothing here yet. Add your first book above.</p>
         ) : (
-          sources.map((source) => (
-            <div
-              key={source.id}
-              className="flex items-center justify-between p-3 border border-gray-200 rounded-lg bg-white"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="text-sm text-gray-800 truncate max-w-xs">
-                  {source.title}
-                </span>
-                <StatusPill status={source.status} />
-              </div>
-              {source.error && <p className="ml-3 text-sm text-red-700">{source.error}</p>}
-              <button
-                onClick={() => handleDelete(source.id)}
-                className="ml-3 text-gray-400 hover:text-red-500 text-sm flex-shrink-0"
-                aria-label={`Delete ${source.title}`}
-              >
-                Remove
-              </button>
-            </div>
-          ))
+          <ul className="space-y-2">
+            {sources.map((source) => {
+              const status = STATUS[source.status]
+              return (
+                <li key={source.id}>
+                  <Card className="p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="break-words font-medium text-ink">{source.title}</p>
+                        <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-ink-muted" role="status">
+                          <Badge tone={status.tone}>{status.label}</Badge>
+                          {source.status === 'ready' && `${source.page_count} page${source.page_count === 1 ? '' : 's'}`}
+                        </p>
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => remove(source)}
+                        disabled={busy}
+                        aria-label={`Remove ${source.title}`}
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                    {source.error && <p className="mt-2 text-sm text-danger-700">{source.error}</p>}
+                  </Card>
+                </li>
+              )
+            })}
+          </ul>
         )}
-      </div>
+        {sources?.some((s) => s.status === 'ready') && (
+          <LinkButton href="/goals/new" className="mt-5">
+            Create a study goal
+          </LinkButton>
+        )}
+      </section>
     </div>
   )
 }

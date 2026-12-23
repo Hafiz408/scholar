@@ -25,9 +25,12 @@ const SIZES: Record<ButtonSize, string> = {
   md: 'px-4 py-2.5 text-sm',
 }
 
+export function buttonClass(variant: ButtonVariant = 'primary', size: ButtonSize = 'md', className = '') {
+  return [BASE, VARIANTS[variant], SIZES[size], className].join(' ')
+}
+
 /**
- * Base button. For navigation, wrap with next/link's <Link> (or pass legacyBehavior)
- * — this component renders a native <button>. Variants: primary | secondary |
+ * Base button. For navigation use LinkButton. Variants: primary | secondary |
  * ghost | danger. Sizes: sm | md.
  */
 export default function Button({
@@ -40,7 +43,7 @@ export default function Button({
   return (
     <button
       type={type}
-      className={[BASE, VARIANTS[variant], SIZES[size], className].join(' ')}
+      className={buttonClass(variant, size, className)}
       {...props}
     />
   )

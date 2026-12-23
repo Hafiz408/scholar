@@ -32,10 +32,8 @@ export default function ProgressRing({
     <div
       className={['relative inline-flex items-center justify-center', className].join(' ')}
       style={{ width: size, height: size }}
-      role="progressbar"
-      aria-valuenow={Math.round(pct)}
-      aria-valuemin={0}
-      aria-valuemax={100}
+      role="img"
+      aria-label={`${Math.round(pct)}% complete`}
     >
       <svg width={size} height={size} className="-rotate-90">
         <circle

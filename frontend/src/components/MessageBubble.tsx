@@ -19,7 +19,7 @@ export default function MessageBubble({ message, isStreaming = false }: MessageB
     <div className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
       <div
         className={[
-          'max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed shadow-soft',
+          'max-w-[92%] break-words rounded-2xl md:max-w-[85%] px-4 py-3 text-sm leading-relaxed shadow-soft',
           isUser
             ? 'bg-primary-600 text-white'
             : 'border border-surface-border bg-surface-card text-ink-soft',
