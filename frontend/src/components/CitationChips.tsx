@@ -43,7 +43,7 @@ function CitationChip({ chunk, expanded, onToggle }: CitationChipProps) {
         <span className="max-w-[14ch] truncate">{chunk.source_title}</span>
 
         {chunk.page_number != null && (
-          <span className="opacity-60">p.{chunk.page_number}</span>
+          <span className="font-normal">p.{chunk.page_number}</span>
         )}
 
         {/* Chevron */}
@@ -64,17 +64,19 @@ function CitationChip({ chunk, expanded, onToggle }: CitationChipProps) {
 
       {/* Expanded excerpt panel */}
       {expanded && (
-        <div className="mt-1.5 rounded-xl border border-primary-200 bg-primary-50/60 p-3 text-xs shadow-soft">
+        <div
+          ref={(el) => el?.scrollIntoView({ block: 'nearest' })}
+          className="mt-1.5 rounded-xl border border-primary-200 bg-primary-50/60 p-3 text-xs shadow-soft">
           {/* Source meta row */}
-          <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-primary-600">
+          <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-primary-700">
             <span className="font-semibold">{chunk.source_title}</span>
             {chunk.page_number != null && (
-              <span className="text-primary-500">Page {chunk.page_number}</span>
+              <span className="text-primary-700">Page {chunk.page_number}</span>
             )}
             {chunk.section_title && (
               <>
                 <span className="text-primary-300">·</span>
-                <span className="italic text-primary-500">{chunk.section_title}</span>
+                <span className="italic text-primary-700">{chunk.section_title}</span>
               </>
             )}
           </div>

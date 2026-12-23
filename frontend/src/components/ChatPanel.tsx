@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { getSessionChat } from '@/lib/api'
+import { followConversation, getSessionChat } from '@/lib/api'
 import { streamChat } from '@/lib/sse'
 import MessageBubble from '@/components/MessageBubble'
 import type { ChatMessage } from '@/types'
@@ -14,15 +14,21 @@ export default function ChatPanel({ sessionId }: ChatPanelProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [inputValue, setInputValue] = useState('')
   const [streaming, setStreaming] = useState(false)
+  const [status, setStatus] = useState('') // announced to screen readers
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const cleanupRef = useRef<(() => void) | null>(null)
 
-  // Restore the saved conversation, unless the student already started typing a new one.
+  // Restore the saved conversation.
   useEffect(() => {
-    getSessionChat(sessionId)
-      .then((saved) => setMessages((prev) => (prev.length ? prev : saved)))
-      .catch(() => {}) // the chat still works without its history
+    cleanupRef.current = followConversation(
+      () => getSessionChat(sessionId),
+      (saved, pending) => {
+        setMessages(pending ? [...saved, { role: 'assistant', content: '', citations: [] }] : saved)
+        setStreaming(pending)
+      },
+      () => {} // the chat still works without its history
+    )
     return () => cleanupRef.current?.()
   }, [sessionId])
 
@@ -35,16 +41,19 @@ export default function ChatPanel({ sessionId }: ChatPanelProps) {
     setMessages((prev) => [...prev.slice(0, -1), change(prev[prev.length - 1])])
   }
 
-  function finish() {
+  function finish(outcome: string) {
     setStreaming(false)
+    setStatus(outcome)
     inputRef.current?.focus()
   }
 
   function handleSend() {
     const text = inputValue.trim()
     if (!text || streaming) return
+    cleanupRef.current?.() // stop loading history, or it would replace this turn
     setInputValue('')
     setStreaming(true)
+    setStatus('Scholar is answering')
     setMessages((prev) => [
       ...prev,
       { role: 'user', content: text, citations: [] },
@@ -55,10 +64,11 @@ export default function ChatPanel({ sessionId }: ChatPanelProps) {
       text,
       (token) => updateAnswer((m) => ({ ...m, content: m.content + token })),
       (citations) => updateAnswer((m) => ({ ...m, citations })),
-      finish,
+      () => finish('Answer ready'),
       (msg) => {
         updateAnswer((m) => ({ ...m, content: [m.content, `_${msg}_`].filter(Boolean).join('\n\n') }))
-        finish()
+        setInputValue(text) // so the question needn't be typed again
+        finish(`The answer failed. ${msg}`)
       }
     )
   }
@@ -78,7 +88,7 @@ export default function ChatPanel({ sessionId }: ChatPanelProps) {
         <div ref={messagesEndRef} />
       </div>
       <p role="status" className="sr-only">
-        {streaming ? 'Scholar is answering' : messages.length > 0 ? 'Answer ready' : ''}
+        {status}
       </p>
 
       {/* Input area */}

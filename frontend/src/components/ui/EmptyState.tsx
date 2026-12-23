@@ -33,7 +33,7 @@ export default function EmptyState({
           {icon}
         </div>
       )}
-      <h3 className="font-serif text-xl font-semibold text-ink">{title}</h3>
+      <h2 className="font-serif text-xl font-semibold text-ink">{title}</h2>
       {description && (
         <p className="mt-2 max-w-sm text-sm text-ink-muted">{description}</p>
       )}

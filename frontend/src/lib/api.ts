@@ -72,6 +72,34 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Load a conversation. If its last answer is still being written, for example because the
+ * student left the page, show it as pending and check again until it arrives.
+ * Returns a cancel function.
+ */
+export function followConversation(
+  load: () => Promise<ChatMessage[]>,
+  show: (messages: ChatMessage[], pending: boolean) => void,
+  onError: () => void
+): () => void {
+  let cancelled = false
+  async function check(attempt: number) {
+    try {
+      const messages = await load()
+      if (cancelled) return
+      const pending = messages.at(-1)?.role === 'user' && attempt < 30
+      show(messages, pending)
+      if (pending) setTimeout(() => !cancelled && check(attempt + 1), 2000)
+    } catch {
+      if (!cancelled) onError()
+    }
+  }
+  check(0)
+  return () => {
+    cancelled = true
+  }
+}
+
 /** What to show the user for a failed call: the server's own message, or something plain. */
 export function errorMessage(err: unknown): string {
   if (err instanceof ApiError && err.status === 0) return "Can't reach Scholar. Check that it is running, then try again."

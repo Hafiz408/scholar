@@ -33,7 +33,7 @@ export default function StudyPlan({ sessions }: { sessions: StudySession[] }) {
               {session.status === 'in_progress' && <Badge tone="info">In progress</Badge>}
               {session.status === 'complete' && (
                 <Badge tone={score != null && score < 0.65 ? 'warning' : 'success'}>
-                  {score != null ? `Quiz ${Math.round(score * 100)}%` : 'Complete'}
+                  {score == null ? 'Complete' : `${score < 0.65 ? 'Review' : 'Passed'}: ${Math.round(score * 100)}%`}
                 </Badge>
               )}
             </div>

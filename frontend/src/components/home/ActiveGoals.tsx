@@ -73,12 +73,12 @@ export default function ActiveGoals() {
       {/* Empty state — no active goals */}
       {!isLoading && !error && data && activeGoals.length === 0 && (
         <p className="text-sm text-ink-muted">
-          No active goals yet.{' '}
+          {data.length > 0 ? 'You have finished all your goals. Well done!' : 'No active goals yet.'}{' '}
           <Link
             href="/goals/new"
             className="font-medium text-primary-600 underline-offset-2 hover:underline"
           >
-            Create your first goal →
+            {data.length > 0 ? 'Start another →' : 'Create your first goal →'}
           </Link>
         </p>
       )}

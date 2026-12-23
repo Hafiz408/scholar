@@ -46,6 +46,7 @@ export default function ThreadRail({
   return (
     <aside
       aria-label="Conversations"
+      onKeyDown={(e) => e.key === 'Escape' && onClose()}
       className={`${open ? 'flex' : 'hidden'} absolute inset-0 z-10 flex-col bg-surface-subtle md:static md:flex md:w-64 md:shrink-0 md:border-r md:border-surface-border`}
     >
       {/* New chat button */}
@@ -54,6 +55,8 @@ export default function ThreadRail({
           variant="secondary"
           size="sm"
           className="w-full justify-start gap-2"
+          key={open ? 'open' : 'closed'}
+          autoFocus={open} // the list covers the chat on phones, so focus moves into it
           onClick={() => {
             onNewChat()
             onClose()

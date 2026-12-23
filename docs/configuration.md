@@ -27,6 +27,7 @@ flowchart LR
 |----------|---------|---------|
 | `LLM_PROVIDER` | `openai` | `openai` · `openai-compat` · `anthropic` · `google` |
 | `LLM_MODEL` | `gpt-4o-mini` | Model name for the chosen provider |
+| `LLM_MAX_TOKENS` | `16000` | Longest reply (Anthropic only). Too low cuts off notes and plans |
 | `LLM_API_KEY` | — | Provider key (falls back to `OPENAI_API_KEY` if empty) |
 | `LLM_BASE_URL` | — | For `openai-compat` — point at any OpenAI-compatible host |
 | `LLM_TIMEOUT_SECONDS` | `60` | Per-request timeout so a hung provider can't stall a stream |

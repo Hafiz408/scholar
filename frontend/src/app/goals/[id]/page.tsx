@@ -24,13 +24,14 @@ interface ProgressSummaryProps {
   completed: number
   total: number
   avgQuizScore: number | null
+  goalComplete: boolean
 }
 
-function ProgressSummary({ completed, total, avgQuizScore }: ProgressSummaryProps) {
+function ProgressSummary({ completed, total, avgQuizScore, goalComplete }: ProgressSummaryProps) {
   const progress = total > 0 ? Math.round((completed / total) * 100) : 0
   const isComplete = total > 0 && completed === total
 
-  const ringLabel = isComplete ? (
+  const ringLabel = goalComplete ? (
     <span className="text-success-600 text-base leading-none">✓</span>
   ) : (
     `${progress}%`
@@ -56,7 +57,7 @@ function ProgressSummary({ completed, total, avgQuizScore }: ProgressSummaryProp
           <span className="text-base text-ink-muted font-sans font-normal"> / {total}</span>
         </p>
         <p className="text-sm text-ink-soft">
-          {isComplete ? 'All sessions complete' : `${total - completed} remaining`}
+          {goalComplete ? 'Goal complete' : isComplete ? 'Final test is next' : `${total - completed} remaining`}
         </p>
       </div>
 
@@ -192,6 +193,7 @@ export default function GoalDetailPage() {
         completed={completed}
         total={total}
         avgQuizScore={avgQuizScore}
+        goalComplete={plan.goal.status === 'complete'}
       />
 
       {/* ── Study sessions ── */}

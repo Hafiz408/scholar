@@ -90,12 +90,13 @@ export default function StudySessionPage() {
   }
 
   // ── Derived values ───────────────────────────────────────────────────────────
-  const statusTone = STATUS_TONE[session.status] ?? 'neutral'
+  const needsReview = session.status === 'complete' && (session.quiz_score ?? 1) < 0.65
+  const statusTone = needsReview ? 'warning' : STATUS_TONE[session.status] ?? 'neutral'
   const statusLabel =
     session.status === 'in_progress'
       ? 'In progress'
       : session.status === 'complete'
-      ? 'Complete'
+      ? needsReview ? 'Needs review' : 'Complete'
       : 'New'
 
   const quizScoreLabel =
@@ -122,9 +123,10 @@ export default function StudySessionPage() {
 
   // ── Shared page wrapper ──────────────────────────────────────────────────────
   return (
-    <div className="flex h-full flex-col overflow-hidden">
+    // The minimum height lets short screens, such as a phone on its side, scroll the page.
+    <div className="flex h-full min-h-[34rem] flex-col">
       {/* ── Scrollable header + content area ──────────────────────────────── */}
-      <div className="flex h-full flex-col overflow-hidden px-4 pt-4 md:px-6 md:pt-6">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 pt-4 md:px-6 md:pt-6">
         {/* Header */}
         <div className="shrink-0">
           <PageHeader

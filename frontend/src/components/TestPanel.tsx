@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import Link from 'next/link'
 import QuestionList from '@/components/QuestionList'
 import QuestionReview from '@/components/QuestionReview'
@@ -23,6 +23,14 @@ export default function TestPanel({ goalId, goalComplete, sessions, onCompleted 
   const [answers, setAnswers] = useState<Record<number, number>>({})
   const [result, setResult] = useState<TestResult | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const topRef = useRef<HTMLDivElement>(null)
+
+  // The pressed button disappears at each step, so move focus and view to the new content.
+  const showTop = () =>
+    requestAnimationFrame(() => {
+      topRef.current?.focus({ preventScroll: true })
+      topRef.current?.scrollIntoView({ block: 'start' })
+    })
 
   async function run(action: () => Promise<void>) {
     setBusy(true)
@@ -42,6 +50,7 @@ export default function TestPanel({ goalId, goalComplete, sessions, onCompleted 
       setQuestions(fresh)
       setAnswers({})
       setResult(null)
+      showTop()
     })
 
   const submit = () =>
@@ -49,6 +58,7 @@ export default function TestPanel({ goalId, goalComplete, sessions, onCompleted 
       setResult(
         await submitFinalTest(goalId, Object.fromEntries(questions.map((q, i) => [q.id, answers[i]])))
       )
+      showTop()
       onCompleted()
     })
 
@@ -57,6 +67,10 @@ export default function TestPanel({ goalId, goalComplete, sessions, onCompleted 
 
   return (
     <Card className="space-y-5">
+      <div ref={topRef} tabIndex={-1} aria-label="Final test" role="region" className="scroll-mt-10 focus:outline-none" />
+      <p role="status" className="sr-only">
+        {busy ? 'Working' : questions.length && !result ? 'Your questions are ready' : ''}
+      </p>
       <h2 className="font-serif text-lg font-semibold text-ink">Final test</h2>
 
       {!questions.length && (
@@ -97,11 +111,15 @@ export default function TestPanel({ goalId, goalComplete, sessions, onCompleted 
           </div>
           {review.length > 0 && (
             <div className="rounded-lg bg-warning-50 px-4 py-3 text-sm text-ink-soft">
-              <p className="font-medium text-ink">Worth reviewing</p>
+              <p className="font-medium text-ink">Worth reviewing (opens in a new tab)</p>
               <ul className="mt-1 list-inside list-disc">
                 {review.map((s) => (
                   <li key={s.id}>
-                    <Link href={`/study/${s.id}`} className="text-primary-700 underline">
+                    <Link
+                      href={`/study/${s.id}`}
+                      target="_blank" // keeps these results open
+                      className="text-primary-700 underline"
+                    >
                       Session {s.session_number}: {s.title}
                     </Link>
                   </li>

@@ -38,7 +38,7 @@ export default function PageHeader({
                   {crumb.href && !last ? (
                     <Link
                       href={crumb.href}
-                      className="transition-colors hover:text-primary-700"
+                      className="py-0.5 transition-colors hover:text-primary-700"
                     >
                       {crumb.label}
                     </Link>

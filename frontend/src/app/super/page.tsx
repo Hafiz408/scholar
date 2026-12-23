@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { mutate } from 'swr'
 import { streamSuperChat } from '@/lib/sse'
-import { deleteSuperThread, errorMessage, getSuperThread } from '@/lib/api'
+import { deleteSuperThread, errorMessage, followConversation, getSuperThread } from '@/lib/api'
 import { useSuperThreads, useSources } from '@/lib/hooks'
 import { Button } from '@/components/ui'
 import ThreadRail from '@/components/super/ThreadRail'
@@ -26,6 +26,7 @@ export default function SuperPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
   const [isStreaming, setIsStreaming] = useState(false)
+  const [status, setStatus] = useState('') // announced to screen readers
 
   const cancelRef = useRef<(() => void) | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
@@ -37,7 +38,7 @@ export default function SuperPage() {
   const [railOpen, setRailOpen] = useState(false) // small screens only
 
   // ── Source count (optional header badge) ────────────────────────────────────
-  const { data: sources = [] } = useSources()
+  const { data: sources = [], isLoading: sourcesLoading, error: sourcesError } = useSources()
   const readySourceCount = sources.filter((s) => s.status === 'ready').length
 
   // ── Auto-scroll ──────────────────────────────────────────────────────────────
@@ -72,23 +73,21 @@ export default function SuperPage() {
         setMessages([])
       setInput('')
       setActiveThreadId(threadId)
-      let cancelled = false
-      cancelRef.current = () => {
-        cancelled = true
-      }
-      getSuperThread(threadId)
-        .then((thread) => !cancelled && setMessages(thread.messages))
-        .catch(
-          () =>
-            !cancelled &&
-            setMessages([
-              {
-                role: 'assistant',
-                content: '_This conversation could not be loaded. Please try again._',
-                citations: [],
-              },
-            ])
-        )
+      cancelRef.current = followConversation(
+        () => getSuperThread(threadId).then((thread) => thread.messages),
+        (loaded, pending) => {
+          setMessages(pending ? [...loaded, { role: 'assistant', content: '', citations: [] }] : loaded)
+          setIsStreaming(pending)
+        },
+        () =>
+          setMessages([
+            {
+              role: 'assistant',
+              content: '_This conversation could not be loaded. Please try again._',
+              citations: [],
+            },
+          ])
+      )
     },
     [activeThreadId]
   )
@@ -111,6 +110,7 @@ export default function SuperPage() {
     setInput('')
     if (textareaRef.current) textareaRef.current.style.height = 'auto'
     setIsStreaming(true)
+    setStatus('Scholar is answering')
 
     // Optimistically append user + empty assistant bubbles.
     setMessages((prev) => [
@@ -150,6 +150,7 @@ export default function SuperPage() {
       // onDone — stop streaming, revalidate rail so new/updated thread shows up
       () => {
         setIsStreaming(false)
+        setStatus('Answer ready')
         mutate('super-threads')
       },
       // onError
@@ -165,6 +166,9 @@ export default function SuperPage() {
           }
           return updated
         })
+        setInput(msg) // so the question needn't be typed again
+        setStatus(`The answer failed. ${errMsg}`)
+        mutate('super-threads')
         setIsStreaming(false)
       }
     )
@@ -245,8 +249,8 @@ export default function SuperPage() {
                 What would you like to explore?
               </h2>
               <p className="mt-2 max-w-sm text-sm text-ink-muted">
-                {readySourceCount > 0
-                  ? 'Answers come only from your books, with links to the exact pages.'
+                {readySourceCount > 0 || sourcesLoading || sourcesError
+                  ? 'Answers come only from your books, with the exact pages they came from.'
                   : 'Add a book first, then ask anything about it here.'}
               </p>
             </div>
@@ -270,7 +274,7 @@ export default function SuperPage() {
         {/* Input row */}
         <div className="flex-shrink-0 border-t border-surface-border bg-surface-card px-4 py-3 md:px-6 md:py-4">
           <p role="status" className="sr-only">
-            {isStreaming ? 'Scholar is answering' : messages.length > 0 ? 'Answer ready' : ''}
+            {status}
           </p>
           <div className="mx-auto flex max-w-2xl items-end gap-3">
             <textarea
