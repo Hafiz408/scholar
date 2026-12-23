@@ -1,7 +1,8 @@
 from typing import Annotated, Literal
 
+import httpx
 from app.core.logging import get_logger
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, select
 
@@ -118,16 +119,23 @@ async def manual_adapt(goal_id: str) -> dict:
 
 
 @router.post("/{goal_id}/export/notion")
-async def export_to_notion(goal_id: str, background_tasks: BackgroundTasks) -> dict:
-    """Export goal study plan and session notes to Notion as a background task."""
-    if not settings.notion_api_key:
-        raise HTTPException(status_code=400, detail="notion_api_key is not configured")
-    if not settings.notion_parent_page_id:
-        raise HTTPException(status_code=400, detail="notion_parent_page_id is not configured")
-    background_tasks.add_task(
-        run_notion_export,
-        goal_id,
-        settings.notion_api_key,
-        settings.notion_parent_page_id,
-    )
-    return {"status": "export_started"}
+async def export_to_notion(goal_id: str) -> dict:
+    """Export the plan and session notes to Notion and return the new page's URL."""
+    if not settings.notion_api_key or not settings.notion_parent_page_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Notion isn't connected. Set NOTION_API_KEY and NOTION_PARENT_PAGE_ID in .env.",
+        )
+    try:
+        url = await run_notion_export(
+            goal_id, settings.notion_api_key, settings.notion_parent_page_id
+        )
+    except httpx.HTTPError as exc:
+        logger.exception("Notion export failed for goal %s", goal_id)
+        raise HTTPException(
+            status_code=502,
+            detail="Notion refused the export. Check that the page is shared with your integration.",
+        ) from exc
+    if url is None:
+        raise HTTPException(status_code=404, detail="Goal not found")
+    return {"url": url}

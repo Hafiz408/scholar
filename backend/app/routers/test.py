@@ -40,7 +40,7 @@ def _compute_weak_sessions(
     questions: list[TestQuestion],
     per_question_results,
 ) -> list[int]:
-    """Return sorted list of session_numbers where correct/total < WEAK_SESSION_THRESHOLD."""
+    """Return sorted list of session_numbers where correct/total <= WEAK_SESSION_THRESHOLD."""
     session_stats: dict[int, dict] = defaultdict(lambda: {"correct": 0, "total": 0})
     q_to_session = {q.id: q.session_number for q in questions}
     for pqr in per_question_results:
@@ -52,7 +52,7 @@ def _compute_weak_sessions(
             session_stats[snum]["correct"] += 1
     weak = []
     for snum, stats in session_stats.items():
-        if stats["total"] > 0 and stats["correct"] / stats["total"] < WEAK_SESSION_THRESHOLD:
+        if stats["total"] > 0 and stats["correct"] / stats["total"] <= WEAK_SESSION_THRESHOLD:
             weak.append(snum)
     return sorted(weak)
 
