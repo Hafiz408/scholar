@@ -51,12 +51,8 @@ sequenceDiagram
     participant LLM as LLM
 
     API->>RO: classify_query(query, source_ids)
-    alt source has no PageIndex tree
-        RO-->>API: "vector" (no LLM call)
-    else has tree
-        RO->>LLM: classify → pageindex | vector | hybrid
-        RO-->>API: strategy
-    end
+    RO->>LLM: classify → pageindex | vector | hybrid, plus key terms
+    RO-->>API: strategy (always "vector" if no PageIndex tree) + key terms
 
     alt pageindex
         API->>PI: fetch_pageindex_chunks()
@@ -122,7 +118,7 @@ stateDiagram-v2
 
 ## 4 — Adaptive Follow-up (score < 65%)
 
-When a quiz is failed, the adaptive planner inserts a remedial session **after** the current one and renumbers the rest — atomically, so a second failure can't corrupt the order.
+When a quiz is failed, the adaptive planner adds one **optional** practice session beside the current one. It shares that session's number and shows as "+" in the plan, so planned sessions never change number.
 
 ```mermaid
 sequenceDiagram
@@ -138,13 +134,13 @@ sequenceDiagram
     API->>DB: UPDATE session: quiz_score, status=complete
     alt score below 0.65
         API->>AD: handle_quiz_failure(session_id)
-        AD->>DB: fetch session_number fresh by UUID
+        AD->>DB: fetch session by UUID; skip if it already has practice
         AD->>AD: generate a targeted remedial session
-        AD->>DB: shift later session_numbers +1, INSERT follow-up
+        AD->>DB: INSERT practice session (same session_number, followup_for set)
         AD-->>API: { followup_session }
     end
     API-->>U: { score, followup_session_added, followup_session }
-    Note over U: Frontend shows an "Adaptive session added" banner
+    Note over U: Frontend shows an "Optional practice added" banner
 ```
 
 ---
@@ -159,13 +155,14 @@ stateDiagram-v2
     Idle --> Generating: POST /goals/{id}/test/generate
     note right of Generating
         Final-Test agent pulls 1–2 MCQs per session
-        (capped at 15), each tagged with its session
+        (capped at 20), written and checked against
+        the book pages that session teaches
     end note
     Generating --> Active: questions rendered
     Active --> Scored: POST /goals/{id}/test/submit
     note right of Scored
         ≥ 70% → goal marked complete (confetti 🎉)
-        weak sessions (below 50%) surfaced for review
+        weak sessions (50% or less) surfaced for review
     end note
     Scored --> [*]
 ```

@@ -71,7 +71,7 @@ All learning logic is implemented as agents that share the retrieval engine and 
 | **Note Generator** | `POST /sessions/{id}/start` | Retrieve context, stream cited markdown notes, persist them. |
 | **Session Chat** | `POST /sessions/{id}/chat` | Grounded Q&A for one session; history checkpointed per goal. |
 | **Quiz Agent** | `POST /sessions/{id}/quiz/generate` | Generate MCQs from the session notes; pure-Python scoring on submit. |
-| **Adaptive Planner** | quiz submit (score < 65%) | Insert a targeted remedial session and renumber the plan atomically. |
+| **Adaptive Planner** | quiz submit (score < 65%) | Add one optional practice session beside the failed one; planned sessions keep their numbers. |
 | **Final-Test Agent** | `POST /goals/{id}/test/generate` | Build a cumulative cross-session exam; ≥ 70% marks the goal complete. |
 | **Super Agent** | `POST /super/chat/stream` | One chat grounded across **all** ready sources via a persistent `thread_id`. |
 

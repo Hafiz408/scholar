@@ -48,6 +48,7 @@ Errors look like `{"error": {"status": 422, "detail": "a message for the user"}}
 ## Rules worth knowing
 
 - A book is ready once its text is embedded. Its outline is built afterwards and can take minutes.
+- In a chat, passages cited by recent answers stay in view and old citations are renumbered to match, so follow-ups don't take back correct answers. Short follow-ups are searched both alone and with the previous question.
 - Quiz options are shuffled in code, and only the best score is kept. Below 65% adds one follow-up session per topic.
 - The final test asks two questions per session, or one on plans over 10 sessions. 70% completes the goal.
 - Final test questions are written and answer-checked from each session's book pages. Quizzes are written from the notes and checked against those pages. Without planned pages, the test uses search and the quiz uses the notes.

@@ -54,14 +54,14 @@ Zero LLM calls at query time (pure vector math) and it works for **any** source 
 
 ## The Router
 
-A lightweight classifier picks the strategy per query. If the source has **no** tree it short-circuits to `vector` with no LLM call; otherwise one structured-output call returns the decision.
+A lightweight classifier picks the strategy per query. One structured-output call returns the strategy and the query's **key terms**, which keyword search uses so that filler words can't hide the right page. If the source has **no** tree the strategy is always `vector`; if the call fails, search continues as `vector` on the whole query.
 
 | Query type | Strategy | Example |
 |-----------|----------|---------|
 | Structural / navigational | `pageindex` | "What does the unit on climate change cover?" |
 | Factual / semantic | `vector` | "Define genetic diversity." |
 | Mixed | `hybrid` | "How does Unit III define water scarcity and how does it relate to agriculture?" |
-| No tree available | `vector` (fallback, no LLM) | any query on a vector-only source |
+| No tree available | `vector` (fallback) | any query on a vector-only source |
 
 ---
 
