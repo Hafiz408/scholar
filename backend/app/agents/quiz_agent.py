@@ -2,6 +2,7 @@ import asyncio
 import random
 import uuid
 from itertools import zip_longest
+from fastapi import HTTPException
 from pydantic import BaseModel, Field
 from app.core.llm_factory import get_structured_llm
 from app.agents.prompts import ANSWER_CHECK_PROMPT, QUIZ_SYSTEM_PROMPT
@@ -139,6 +140,9 @@ def evaluate_quiz(
     answers: dict[str, int],
 ) -> QuizResult:
     """Pure-Python evaluation — no LLM call."""
+    if answers.keys() - {q.id for q in questions}:
+        # Another tab started a newer quiz; marking these answers against it would score 0%.
+        raise HTTPException(status_code=409, detail="A newer set of questions was started elsewhere. Please start again.")
     per_question = []
     correct_count = 0
     for q in questions:

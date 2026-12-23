@@ -6,7 +6,7 @@ import QuestionList from '@/components/QuestionList'
 import QuestionReview from '@/components/QuestionReview'
 import { Button } from '@/components/ui'
 import { focusSoon } from '@/lib/focus'
-import { errorMessage, generateQuiz, submitQuiz } from '@/lib/api'
+import { ApiError, errorMessage, generateQuiz, submitQuiz } from '@/lib/api'
 import { useProgress } from '@/lib/progress'
 import type { QuizQuestion, QuizResult, StudySession } from '@/types'
 
@@ -28,7 +28,7 @@ export default function QuizPanel({
 }: QuizPanelProps) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
-  const { questions, answers, result, begin, answer, finish } = useProgress<QuizQuestion, QuizResult>(
+  const { questions, answers, result, begin, answer, finish, reset } = useProgress<QuizQuestion, QuizResult>(
     `quiz:${sessionId}`
   )
   const [error, setError] = useState<string | null>(null)
@@ -48,6 +48,7 @@ export default function QuizPanel({
       await action()
     } catch (err) {
       setError(errorMessage(err))
+      if (err instanceof ApiError && err.status === 409) reset() // these questions were replaced
       focusSoon('quiz-action')
     } finally {
       setBusy(false)

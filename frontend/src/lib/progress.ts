@@ -22,8 +22,8 @@ export function useProgress<Q, R>(key: string) {
   })
 
   useEffect(() => {
-    if (!progress.questions.length) return
     try {
+      if (!progress.questions.length) return sessionStorage.removeItem(key)
       sessionStorage.setItem(key, JSON.stringify(progress))
     } catch {
       // As above.
@@ -35,6 +35,8 @@ export function useProgress<Q, R>(key: string) {
     begin: (questions: Q[]) => setProgress({ questions, answers: {}, result: null }),
     answer: (i: number, option: number) =>
       setProgress((p) => ({ ...p, answers: { ...p.answers, [i]: option } })),
+    /** Back to the start, forgetting the saved questions. */
+    reset: () => setProgress({ questions: [], answers: {}, result: null }),
     finish: (result: R) => setProgress((p) => ({ ...p, result })),
   }
 }

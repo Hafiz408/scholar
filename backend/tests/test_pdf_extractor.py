@@ -58,11 +58,13 @@ def test_dot_drawn_as_colon_becomes_a_full_stop():
     from unittest.mock import MagicMock
     from app.ingestion.pdf_extractor import _page_text
 
-    text = "val x: int = Heap : top"
-    dot = text.rindex(":")
+    text = "val x: int = Heap : top a : b"
+    dot, sideways = text.index(":", 6), text.rindex(":")
     page = MagicMock()
     textpage = page.get_textpage.return_value
     textpage.get_text_range.return_value = text
     textpage.count_chars.return_value = len(text)
-    textpage.get_charbox.side_effect = lambda i: (0, 0, 1.2, 1.2 if i == dot else 5.2)
-    assert _page_text(page) == "val x: int = Heap.top"
+    textpage.get_charbox.side_effect = lambda i: (
+        (0, 0, 1.2, 1.2) if i == dot else (0, 0, 5.2, 1.2) if i == sideways else (0, 0, 1.2, 5.2)
+    )
+    assert _page_text(page) == "val x: int = Heap.top a : b"

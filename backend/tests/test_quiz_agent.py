@@ -208,3 +208,13 @@ async def test_checked_answers_are_matched_by_number_not_position(monkeypatch):
     kept = await quiz_agent.pick_questions(_make_questions(3), "text", 3)
 
     assert sorted(q.question for q in kept) == ["Question 1?", "Question 3?"]
+
+
+def test_answers_to_replaced_questions_are_refused_not_marked_wrong():
+    from fastapi import HTTPException
+    from app.agents.quiz_agent import QuizQuestion, evaluate_quiz
+
+    current = [QuizQuestion(id="new", question="q", options=["a", "b", "c", "d"], correct_index=0, explanation="")]
+    with pytest.raises(HTTPException) as refused:
+        evaluate_quiz(current, {"old": 0})
+    assert refused.value.status_code == 409

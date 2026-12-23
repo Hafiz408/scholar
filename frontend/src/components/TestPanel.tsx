@@ -5,7 +5,7 @@ import Link from 'next/link'
 import QuestionList from '@/components/QuestionList'
 import QuestionReview from '@/components/QuestionReview'
 import { Button, Card } from '@/components/ui'
-import { errorMessage, generateFinalTest, submitFinalTest } from '@/lib/api'
+import { ApiError, errorMessage, generateFinalTest, submitFinalTest } from '@/lib/api'
 import { useProgress } from '@/lib/progress'
 import type { StudySession, TestQuestion, TestResult } from '@/types'
 
@@ -20,7 +20,7 @@ interface TestPanelProps {
 
 export default function TestPanel({ goalId, goalComplete, sessions, onCompleted }: TestPanelProps) {
   const [busy, setBusy] = useState(false)
-  const { questions, answers, result, begin, answer, finish } = useProgress<TestQuestion, TestResult>(
+  const { questions, answers, result, begin, answer, finish, reset } = useProgress<TestQuestion, TestResult>(
     `final-test:${goalId}`
   )
   const [error, setError] = useState<string | null>(null)
@@ -40,6 +40,7 @@ export default function TestPanel({ goalId, goalComplete, sessions, onCompleted 
       await action()
     } catch (err) {
       setError(errorMessage(err))
+      if (err instanceof ApiError && err.status === 409) reset() // these questions were replaced
     } finally {
       setBusy(false)
     }

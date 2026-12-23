@@ -31,7 +31,8 @@ def _page_text(page) -> str:
         for i, char in enumerate(chars):
             if char == ":":
                 left, bottom, right, top = textpage.get_charbox(i)
-                if 0 < top - bottom < 2 * (right - left):
+                width, height = right - left, top - bottom
+                if 0 < width < 2 * height and height < 2 * width:  # sideways colons are wide
                     chars[i] = "\x00"
     text = re.sub(r"(?<=\w) \x00 ?(?=\w)", ".", "".join(chars))
     return _clean(text.replace("\x00", "."))
