@@ -56,6 +56,8 @@ def renumber(message: dict, numbers: dict) -> str:
 
     Passages no longer shown lose their number. Seeing cited answers also keeps the model citing.
     """
+    if message["role"] == "user":
+        return message["content"]  # brackets here are the student's own, such as a[1]
     keys = {c["number"]: (c["source_id"], c["content"]) for c in message.get("citations") or []}
 
     def swap(match) -> str:

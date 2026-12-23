@@ -423,4 +423,4 @@ def test_old_citations_are_renumbered_to_this_turns_passages():
         ],
     }
     assert renumber(message, {("s", "b"): 7}) == "One [7]. Two [7]. Three."
-    assert renumber({"role": "user", "content": "plain"}, {}) == "plain"
+    assert renumber({"role": "user", "content": "what is a[1]?"}, {}) == "what is a[1]?"
