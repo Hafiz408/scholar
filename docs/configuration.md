@@ -122,7 +122,7 @@ PageIndex is the open-source library, run locally — **no separate key**. It re
 
 | Variable | Purpose |
 |----------|---------|
-| `LANGCHAIN_API_KEY` | Enables LangSmith tracing of every agent call (strategy, latency, cost) |
+| `LANGSMITH_API_KEY` | Enables LangSmith tracing of every agent call (strategy, latency, cost) |
 | `LANGCHAIN_TRACING_V2` | `true` to trace |
 | `LANGCHAIN_PROJECT` | LangSmith project name |
 

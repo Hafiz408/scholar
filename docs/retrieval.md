@@ -75,6 +75,13 @@ combined_score = 0.6 × pageindex_score + 0.4 × vector_score
 
 The 0.6/0.4 weighting favors PageIndex's structural coherence while letting vector hits surface precise facts the section-level retrieval might dilute.
 
+### Always applied
+
+- **Rare words:** passages sharing the question's rarest words are added to vector results, because embeddings blur names and technical terms.
+- **Several books:** each book contributes at least its two best passages, so one book can't crowd out another.
+- **No dead ends:** if section search finds nothing, vector search runs. Sources without an outline, such as web pages, are always searched by vector too.
+- **Exact pages:** sections are passed to the model page by page. The model cites passage numbers, and only cited passages are shown.
+
 ---
 
 ## Side-by-side

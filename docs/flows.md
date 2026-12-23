@@ -6,44 +6,32 @@ Every important Scholar flow as a diagram. For component context, see [architect
 
 ## 1 — Document Ingestion
 
-Upload returns a `source_id` immediately; processing runs as a background task through four stages. PageIndex tree-building is the expensive step and degrades gracefully on failure.
+Upload returns a `source_id` immediately; the rest runs in the background. The book is usable as soon as its text is embedded, usually within seconds. The PageIndex outline takes minutes for a long book, so it is added afterwards.
 
 ```mermaid
 sequenceDiagram
     participant U as User
     participant API as FastAPI /knowledge
     participant P as Pipeline
-    participant PI as PageIndex Builder
-    participant EM as Embedder
     participant PG as Postgres/pgvector
     participant FS as Disk
 
-    U->>API: POST /knowledge/upload (PDF or URL)
-    API->>PG: INSERT knowledge_sources (status=pending)
-    API-->>U: { source_id }  ← returns immediately
-    API->>P: BackgroundTask: run_ingestion()
-
-    Note over P: Stage 1 — Text extraction (+ optional vision for diagrams)
-    P->>PG: UPDATE page_count
-
-    Note over P: Stage 2 — PageIndex tree (PDF only)
-    P->>PG: status = indexing_pageindex
-    P->>PI: build_pageindex_tree()
-    Note over PI: ~140–220 LLM calls build a hierarchical<br/>tree with node_id + summary + text
-    PI->>FS: write {source_id}_tree.json
-    PI-->>P: source_id (or None on failure → vector-only)
-
-    Note over P: Stage 3 — Vector embeddings
-    P->>PG: status = indexing_vectors
-    P->>EM: chunk (600/100) → embed → upsert
-    EM->>PG: UPSERT (source_id, chunk_index, content, vector)
-
-    Note over P: Stage 4 — Ready
-    P->>PG: status = ready, pageindex_doc_id = source_id (or NULL)
-
-    U->>API: GET /knowledge/{id}/status (poll)
-    API-->>U: { status: "ready" }
+    U->>API: POST /knowledge/upload (PDF or public URL)
+    API->>PG: INSERT source (status=pending)
+    API-->>U: { source_id }
+    API->>P: run_ingestion()
+    P->>P: extract text (private addresses refused)
+    alt no readable text
+        P->>PG: status = failed, with the reason
+    else
+        P->>PG: status = indexing_vectors, embed chunks
+        P->>PG: status = ready
+        P->>FS: build and save the PageIndex outline
+        P->>PG: save pageindex_doc_id
+    end
 ```
+
+Sources left unfinished by a restart are picked up again at startup.
 
 ---
 
@@ -186,7 +174,7 @@ stateDiagram-v2
 
 ## 6 — Super Agent (cross-knowledge-base chat)
 
-A single chat grounded across **all** ready sources, with history keyed by a client-owned `thread_id` (from `localStorage`) so it persists across visits.
+A single chat grounded across **all** ready sources, with history keyed by a client-owned `thread_id` (created by the browser) so it persists across visits.
 
 ```mermaid
 sequenceDiagram

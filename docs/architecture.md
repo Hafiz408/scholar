@@ -1,6 +1,6 @@
 # Architecture
 
-Scholar is a goal-driven AI study system: upload textbooks, set a deadline, and work through a generated plan of sessions — each with AI notes, grounded chat, and a quiz. The backend is **FastAPI + LangGraph** over a **dual retrieval engine**; the frontend is **Next.js 14**.
+Scholar is a goal-driven AI study system: upload textbooks, set a deadline, and work through a generated plan of sessions — each with AI notes, grounded chat, and a quiz. The backend is **FastAPI + LangGraph** over a **dual retrieval engine**; the frontend is **Next.js 16**.
 
 ---
 
@@ -8,7 +8,7 @@ Scholar is a goal-driven AI study system: upload textbooks, set a deadline, and 
 
 ```mermaid
 flowchart TB
-    subgraph FE["Next.js 14 Frontend"]
+    subgraph FE["Next.js 16 Frontend"]
         K[Knowledge page]
         G[Goal / Study session pages]
         S[Super Agent page]
@@ -83,7 +83,7 @@ Scholar consolidates all persistent state into Postgres, with local disk for fil
 
 | What | Where | Why |
 |------|-------|-----|
-| Vector embeddings (`knowledge_chunks`) | **PostgreSQL + pgvector** | Fast cosine similarity at scale; IVFFlat index for efficient ANN search. |
+| Vector embeddings (`knowledge_chunks`) | **PostgreSQL + pgvector** | Exact cosine search combined with rare-word matching. |
 | Goals, sessions, notes, quiz data, chat history | **PostgreSQL** (ORM tables) | Single-engine simplicity; all relational data co-located with vectors. Connection pooling via SQLAlchemy 2.0 async ORM (asyncpg driver). |
 | LangGraph conversation checkpoints | **PostgreSQL** (`AsyncPostgresSaver`) | Checkpointer tables managed by LangGraph, same Postgres instance. |
 | PageIndex document trees | **Local disk** (`data/uploads/{id}_tree.json`) | Read-only JSON blobs loaded at query time — no DB row needed. |
@@ -134,7 +134,7 @@ List / delete       →  GET    /knowledge  · DELETE /{id}   →  Postgres + pg
 Create goal         →  POST   /goals                       →  Planner agent
 Get goal + plan     →  GET    /goals/{id}                  →  goal + sessions
 Manual adapt        →  POST   /goals/{id}/adapt            →  Adaptive Planner
-Export to Notion    →  POST   /goals/{id}/export/notion    →  Notion export (background)
+Export to Notion    →  POST   /goals/{id}/export/notion    →  Notion export
 Final test          →  POST   /goals/{id}/test/generate    →  Final-Test agent
                        POST   /goals/{id}/test/submit      →  score → goal complete
 
@@ -157,6 +157,6 @@ Health              →  GET    /health                      →  pgvector ping
 
 - **Streaming** — notes, chat, and super-chat stream via Server-Sent Events (`text/event-stream`), parsed by a small native client in the frontend. No EventSource library.
 - **Graceful degradation** — if PageIndex tree-building fails, ingestion still completes vector-only and the source stays usable.
-- **Observability** — when `LANGCHAIN_API_KEY` is set, every agent call is traced in LangSmith (strategy, latency, token cost); absent the key, tracing is a silent no-op.
+- **Observability** — when `LANGSMITH_API_KEY` is set, every agent call is traced in LangSmith (strategy, latency, token cost); absent the key, tracing is a silent no-op.
 - **Security** — the chat system prompt enforces "answer only from the provided context"; secrets live only in `.env` (gitignored); CORS is restricted to localhost origins.
 - **Resilience** — per-request timeouts and limited retries on LLM calls; SSE generators emit an `error` event (and log) on failure instead of dying silently.
