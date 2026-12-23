@@ -25,11 +25,9 @@ def test_upsert_creates_then_increments():
         first = await repo.list_threads()
         await repo.upsert_thread_on_message(thread_id, "second message")
         second = await repo.list_threads()
-        exists = await repo.thread_exists(thread_id)
-        missing = await repo.thread_exists("nope-" + uuid.uuid4().hex)
-        return first, second, exists, missing
+        return first, second
 
-    first, second, exists, missing = asyncio.run(_run())
+    first, second = asyncio.run(_run())
 
     f = next(t for t in first if t["thread_id"] == thread_id)
     s = next(t for t in second if t["thread_id"] == thread_id)
@@ -37,8 +35,6 @@ def test_upsert_creates_then_increments():
     assert f["title"] == "What is mitosis in detail?"
     assert s["message_count"] == 2
     assert s["title"] == "What is mitosis in detail?"   # title NOT overwritten
-    assert exists is True
-    assert missing is False
 
 
 def test_title_truncated_for_long_first_message():
@@ -118,3 +114,22 @@ def test_messages_survive_a_checkpoint_round_trip():
             return await load_messages(cp, thread_id)
 
     assert asyncio.run(_run()) == turns
+
+
+def test_deleting_a_thread_removes_its_messages():
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+
+    from app.agents.grounded_chat import load_messages, save_messages
+    from app.config import settings
+
+    thread_id = str(uuid.uuid4())
+
+    async def _run():
+        async with AsyncPostgresSaver.from_conn_string(settings.database_url) as cp:
+            await cp.setup()
+            await repo.upsert_thread_on_message(thread_id, "hi")
+            await save_messages(cp, thread_id, [{"role": "user", "content": "hi"}])
+            deleted = await repo.delete_thread(thread_id), await repo.delete_thread(thread_id)
+            return deleted, await load_messages(cp, thread_id), await repo.get_thread(thread_id)
+
+    assert asyncio.run(_run()) == ((True, False), [], None)

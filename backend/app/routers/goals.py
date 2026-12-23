@@ -12,6 +12,8 @@ from app.config import settings
 from app.core.database import get_session
 from app.models.db_models import CumulativeTest, KnowledgeSource, StudyGoal, StudySession, to_dict
 from app.models.schemas import GoalSummary
+from app.agents.session_chat import session_thread_id
+from app.repositories.super_threads_repo import delete_saved_messages
 from app.repositories.goals_repo import list_goals_with_progress
 
 logger = get_logger(__name__)
@@ -73,8 +75,12 @@ async def get_goal(goal_id: str) -> dict:
 
 @router.delete("/{goal_id}", status_code=204)
 async def delete_goal(goal_id: str) -> None:
-    """Delete a goal with its sessions and tests."""
+    """Delete a goal with its sessions, chats and tests."""
     async with get_session() as session:
+        session_ids = (
+            await session.scalars(select(StudySession.id).where(StudySession.goal_id == goal_id))
+        ).all()
+        await delete_saved_messages(session, [session_thread_id(i) for i in session_ids])
         for model in (CumulativeTest, StudySession):
             await session.execute(delete(model).where(model.goal_id == goal_id))
         result = await session.execute(delete(StudyGoal).where(StudyGoal.id == goal_id))
