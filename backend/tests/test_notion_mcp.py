@@ -357,19 +357,6 @@ async def test_backoff_exhausted_raises(monkeypatch):
 
 # ── NTN-04: notion_page_url column exists in schema ──────────────────────────
 
-@pytest.mark.skip(
-    reason=(
-        "NTN-04 verified init_db() creates notion_page_url in SQLite. "
-        "init_db() was removed in the SQLite→Postgres migration; the schema is now "
-        "managed by SQLAlchemy ORM (StudyGoal.notion_page_url mapped_column) + "
-        "init_orm_models(). The ORM model definition IS the spec — column presence "
-        "is guaranteed by the model declaration, not a runtime check."
-    )
-)
-def test_notion_page_url_column_exists():
-    pass
-
-
 def test_notes_to_blocks_respects_notion_limits():
     """Long notes were rejected when sent as one block; Notion allows 2,000 characters."""
     from app.agents.notion_mcp import notes_to_blocks

@@ -10,8 +10,6 @@ Coverage:
     TST-04           — generate_final_test() returns 400 for incomplete/no sessions
     TST-05           — submit_final_test() marks goal complete when score >= 0.70
     TST-06           — submit_final_test() returns weak_session_numbers
-    ORC-01           — ScholarState TypedDict has V2 annotations
-    ORC-02           — update_goal_progress() returns correct shape
 """
 import json
 import uuid
@@ -276,24 +274,6 @@ async def test_every_session_is_tested(monkeypatch, mock_retrieve):
 
 # ── TST-03: init_db() creates cumulative_tests table ─────────────────────────
 
-@pytest.mark.skip(
-    reason=(
-        "TST-03 verified init_db() creates cumulative_tests in SQLite. "
-        "init_db() was removed in the SQLite→Postgres migration. The schema is now "
-        "managed by SQLAlchemy ORM (CumulativeTest model) + init_orm_models(). "
-        "The model declaration IS the spec; table presence is guaranteed by create_all "
-        "at app startup."
-    )
-)
-def test_init_db_creates_cumulative_tests_table():
-    pass
-
-
-@pytest.mark.skip(reason="init_db() removed — see test_init_db_creates_cumulative_tests_table")
-def test_init_db_idempotent():
-    pass
-
-
 # ── TST-04: generate_final_test returns 400 for bad goal state ────────────────
 
 @pytest.mark.asyncio
@@ -507,64 +487,3 @@ async def test_submit_mixed_weak_sessions():
     result = await router_mod.submit_final_test(goal_id, body)
 
     assert result["weak_session_numbers"] == [1]
-
-
-# ── ORC-01: ScholarState V2 annotations ─────────────────────────────────────
-
-def test_scholar_state_has_v2_annotations():
-    """ORC-01: ScholarState.__annotations__ contains all V2 keys."""
-    from app.agents.orchestrator import ScholarState
-
-    annotations = ScholarState.__annotations__
-    required_v2_keys = [
-        "sessions_complete",
-        "weak_session_ids",
-        "followup_sessions_added",
-        "final_test_id",
-        "goal_complete",
-    ]
-    for key in required_v2_keys:
-        assert key in annotations, f"Missing V2 annotation: {key}"
-
-
-# ── ORC-02: update_goal_progress() returns correct shape ─────────────────────
-
-@pytest.mark.asyncio
-async def test_update_goal_progress_returns_correct_shape():
-    """ORC-02: goal with all sessions complete returns sessions_complete=True."""
-    import app.agents.orchestrator as orc_mod
-
-    goal_id, s1_id, s2_id = await _seed_goal_and_two_complete_sessions()
-
-    result = await orc_mod.update_goal_progress(goal_id)
-
-    assert "sessions_complete" in result
-    assert "goal_complete" in result
-    assert "weak_session_ids" in result
-    assert result["sessions_complete"] is True
-    assert result["goal_complete"] is False  # goal status is 'active'
-    assert isinstance(result["weak_session_ids"], list)
-
-
-@pytest.mark.asyncio
-async def test_update_goal_progress_identifies_weak_sessions():
-    """ORC-02: session with quiz_score=0.50 (< 0.65) appears in weak_session_ids."""
-    import app.agents.orchestrator as orc_mod
-
-    goal_id, s1_id, s2_id = await _seed_goal_and_two_complete_sessions()
-    await _set_session_quiz_score(s1_id, 0.50)
-
-    result = await orc_mod.update_goal_progress(goal_id)
-
-    assert s1_id in result["weak_session_ids"]
-    assert s2_id not in result["weak_session_ids"]
-
-
-@pytest.mark.asyncio
-async def test_update_goal_progress_nonexistent_goal():
-    """ORC-02: non-existent goal_id returns empty dict {}."""
-    import app.agents.orchestrator as orc_mod
-
-    result = await orc_mod.update_goal_progress("nonexistent-goal-id")
-
-    assert result == {}

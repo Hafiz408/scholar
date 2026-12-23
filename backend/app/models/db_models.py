@@ -94,17 +94,6 @@ class StudySession(Base):
     quiz_questions: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
-class ChatHistory(Base):
-    __tablename__ = "chat_history"
-
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
-    session_id: Mapped[str | None] = mapped_column(Text, nullable=True)
-    role: Mapped[str | None] = mapped_column(Text, nullable=True)
-    content: Mapped[str | None] = mapped_column(Text, nullable=True)
-    citations: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-
 class SuperThread(Base):
     __tablename__ = "super_threads"
 
@@ -115,20 +104,6 @@ class SuperThread(Base):
     )
     created_at: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_at: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-
-class QuizQuestion(Base):
-    __tablename__ = "quiz_questions"
-
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
-    session_id: Mapped[str] = mapped_column(
-        Text, ForeignKey("study_sessions.id"), nullable=False
-    )
-    question: Mapped[str] = mapped_column(Text, nullable=False)
-    options: Mapped[str] = mapped_column(Text, nullable=False)
-    correct_index: Mapped[int] = mapped_column(Integer, nullable=False)
-    explanation: Mapped[str] = mapped_column(Text, nullable=False)
-    created_at: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class CumulativeTest(Base):

@@ -1,7 +1,6 @@
 import asyncio
 import uuid
 
-import pytest
 from fastapi.testclient import TestClient
 
 import app.core.database as _db

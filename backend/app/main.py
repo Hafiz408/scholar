@@ -49,11 +49,9 @@ async def lifespan(app: FastAPI):
     init_pgvector_schema()
     await init_orm_models()
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-    from app.agents.orchestrator import build_graph
     async with AsyncPostgresSaver.from_conn_string(settings.database_url) as checkpointer:
         await checkpointer.setup()
         app.state.checkpointer = checkpointer
-        app.state.graph = build_graph(checkpointer)
         try:
             resume = asyncio.create_task(resume_ingestion())
             yield
