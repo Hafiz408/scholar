@@ -17,7 +17,7 @@ logger = get_logger(__name__)
 
 # ponytail: fixed window, summarise older turns if long threads lose important context
 MAX_HISTORY_MESSAGES = 20
-MAX_EARLIER_PASSAGES = 10
+MAX_EARLIER_PASSAGES = 20
 MAX_CITED_CHARS = 3000
 _thread_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 CITATION = re.compile(r"\s?\[(\d+(?:\s*,\s*\d+)*)\]")
@@ -49,6 +49,20 @@ def earlier_passages(history: list[dict], source_ids: list[str], fresh: list) ->
                 seen.add(key)
                 found.append(RetrievedChunk(**{k: v for k, v in c.items() if k != "number"}))
     return found[:MAX_EARLIER_PASSAGES]
+
+
+def renumber(message: dict, numbers: dict) -> str:
+    """An old message with its citations pointing at this turn's passages.
+
+    Passages no longer shown lose their number. Seeing cited answers also keeps the model citing.
+    """
+    keys = {c["number"]: (c["source_id"], c["content"]) for c in message.get("citations") or []}
+
+    def swap(match) -> str:
+        now = [numbers.get(keys.get(int(n))) for n in re.findall(r"\d+", match[1])]
+        return "".join(f" [{n}]" for n in now if n)
+
+    return CITATION.sub(swap, message["content"]) or "…"
 
 
 def _config(thread_id: str) -> dict:
@@ -103,12 +117,17 @@ async def stream_grounded_chat(
         # Save the question first so a turn the user abandons still shows up in the thread.
         await save_messages(checkpointer, thread_id, messages)
 
-        # ponytail: the previous question gives short follow-ups ("and the second one?")
-        # something to retrieve on; use an LLM query rewrite if topic switches suffer.
+        # A short message may be a follow-up ("and the second one?") that needs the previous
+        # question, or a new topic that the previous question would drown out. Search for both.
         previous = next((m["content"] for m in reversed(history) if m["role"] == "user"), "")
-        query = f"{previous}\n{message}" if previous and len(message) < 80 else message
-        retrieval = await retrieve(query, source_ids, top_k=top_k)
-        chunks = retrieval.chunks + earlier_passages(history, source_ids, retrieval.chunks)
+        queries = [message]
+        if previous and len(message) < 80:
+            queries.append(f"{previous}\n{message}")
+        found = await asyncio.gather(*(retrieve(q, source_ids, top_k=top_k) for q in queries))
+        retrieval = found[0]
+        fresh = list({(c.source_id, c.content): c for r in found for c in r.chunks}.values())
+        chunks = fresh + earlier_passages(history, source_ids, fresh)
+        numbers = {(c.source_id, c.content[:MAX_CITED_CHARS]): i for i, c in enumerate(chunks, 1)}
 
         prompt = [
             {
@@ -116,8 +135,7 @@ async def stream_grounded_chat(
                 "content": CHAT_SYSTEM_PROMPT.format(context=format_context(chunks)),
             },
             *(
-                # Old citation numbers would point at this turn's passages, so drop them.
-                {"role": m["role"], "content": CITATION.sub("", m["content"]) or "…"}
+                {"role": m["role"], "content": renumber(m, numbers)}
                 for m in messages[-MAX_HISTORY_MESSAGES:]
             ),
         ]

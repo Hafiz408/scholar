@@ -409,3 +409,18 @@ def test_earlier_passages_keep_the_evidence_for_old_answers():
     ]
     fresh = [RetrievedChunk(source_id="s1", source_title="B", content="fresh", relevance_score=1, retrieval_method="vector")]
     assert [c.content for c in earlier_passages(history, ["s1"], fresh)] == ["new", "old"]
+
+
+def test_old_citations_are_renumbered_to_this_turns_passages():
+    from app.agents.grounded_chat import renumber
+
+    message = {
+        "role": "assistant",
+        "content": "One [2]. Two [1, 2]. Three [3].",
+        "citations": [
+            {"number": 1, "source_id": "s", "content": "a"},
+            {"number": 2, "source_id": "s", "content": "b"},
+        ],
+    }
+    assert renumber(message, {("s", "b"): 7}) == "One [7]. Two [7]. Three."
+    assert renumber({"role": "user", "content": "plain"}, {}) == "plain"
