@@ -100,57 +100,21 @@ def test_get_thread_detail_known_returns_messages_list():
     assert isinstance(body["messages"], list)
 
 
-@pytest.mark.skip(
-    reason="Mixed-loop: graph.ainvoke (checkpointer bound to TestClient's lifespan "
-    "loop) cannot be driven from a separate asyncio.run loop. The checkpoint "
-    "round-trip is validated by runtime E2E of the super-agent chat flow."
-)
-def test_get_thread_detail_extracts_checkpoint_messages():
-    """Write a checkpoint via graph.ainvoke (which uses the ORM-backed checkpointer)
-    and verify that GET /super/threads/{id} returns those messages.
+def test_messages_survive_a_checkpoint_round_trip():
+    """Saved messages must come back; the saver drops them silently without new_versions."""
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
-    Uses graph.ainvoke instead of checkpointer.aput directly because the
-    AsyncPostgresSaver stores channel_values as typed blobs keyed by serde schema;
-    plain aput with dict channel_values drops them silently.  ainvoke goes through
-    the graph's full state-serialization pipeline and correctly persists and restores
-    dict messages.
-    """
+    from app.agents.grounded_chat import load_messages, save_messages
+    from app.config import settings
+
     thread_id = str(uuid.uuid4())
+    turns = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"}]
 
-    async def _seed_meta():
-        await repo.upsert_thread_on_message(thread_id, "checkpoint extraction test")
+    async def _run():
+        async with AsyncPostgresSaver.from_conn_string(settings.database_url) as cp:
+            await cp.setup()
+            await save_messages(cp, thread_id, turns[:1])
+            await save_messages(cp, thread_id, turns)
+            return await load_messages(cp, thread_id)
 
-    asyncio.run(_seed_meta())
-
-    with TestClient(app) as client:
-        # Write a checkpoint via graph.ainvoke — the only reliable way to persist
-        # messages through AsyncPostgresSaver's channel blob serialization.
-        async def _write_checkpoint():
-            graph = app.state.graph
-            config = {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
-            messages = [
-                {"role": "user", "content": "hello agent"},
-                {"role": "assistant", "content": "hello human"},
-            ]
-            state = {
-                "messages": messages,
-                "goal_id": "",
-                "sessions_complete": False,
-                "weak_session_ids": [],
-                "followup_sessions_added": 0,
-                "final_test_id": None,
-                "goal_complete": False,
-            }
-            await graph.ainvoke(state, config)
-
-        asyncio.run(_write_checkpoint())
-
-        res = client.get(f"/super/threads/{thread_id}")
-
-    assert res.status_code == 200
-    body = res.json()
-    roles = [m["role"] for m in body["messages"]]
-    contents = [m["content"] for m in body["messages"]]
-    assert "user" in roles and "assistant" in roles
-    assert "hello agent" in contents
-    assert "hello human" in contents
+    assert asyncio.run(_run()) == turns

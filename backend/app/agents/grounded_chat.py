@@ -1,0 +1,126 @@
+"""Grounded, persistent chat shared by the session chat and the Super Agent."""
+import asyncio
+import json
+import time
+
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+
+from app.agents.prompts import CHAT_SYSTEM_PROMPT
+from app.core.llm_factory import chunk_text, get_llm
+from app.core.logging import get_logger
+from app.retrieval.hybrid_retriever import retrieve
+
+logger = get_logger(__name__)
+
+# ponytail: fixed window, summarise older turns if long threads lose important context
+MAX_HISTORY_MESSAGES = 20
+
+
+def sse(event: str, **data) -> str:
+    return f"event: {event}\ndata: {json.dumps({'type': event, **data})}\n\n"
+
+
+def format_context(chunks) -> str:
+    """Format retrieved chunks into a numbered context block."""
+    return "\n\n".join(
+        f"[{i}] (Source: {c.source_title}, p.{c.page_number or '?'})\n{c.content}"
+        for i, c in enumerate(chunks, 1)
+    )
+
+
+def _config(thread_id: str) -> dict:
+    # checkpoint_ns is required by AsyncPostgresSaver.aput(); "" is the default namespace.
+    return {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
+
+
+async def load_messages(checkpointer: AsyncPostgresSaver, thread_id: str) -> list[dict]:
+    """Return the saved messages of a thread, oldest first."""
+    saved = await checkpointer.aget_tuple(_config(thread_id))
+    if not saved or not saved.checkpoint:
+        return []
+    messages = saved.checkpoint.get("channel_values", {}).get("messages") or []
+    return [m for m in messages if isinstance(m, dict) and "role" in m and "content" in m]
+
+
+async def save_messages(
+    checkpointer: AsyncPostgresSaver, thread_id: str, messages: list[dict]
+) -> None:
+    version = str(time.time_ns())
+    # The Postgres saver only writes channels listed in new_versions. Passing {} there
+    # drops the messages silently.
+    versions = {"messages": version}
+    checkpoint = {
+        "v": 1,
+        "id": version,
+        "ts": "",
+        "channel_values": {"messages": messages},
+        "channel_versions": versions,
+        "versions_seen": {},
+        "pending_sends": [],
+    }
+    metadata = {"source": "update", "step": len(messages), "writes": {}}
+    await checkpointer.aput(_config(thread_id), checkpoint, metadata, versions)
+
+
+async def stream_grounded_chat(
+    message: str,
+    thread_id: str,
+    source_ids: list[str],
+    checkpointer: AsyncPostgresSaver,
+    top_k: int,
+):
+    """Yield SSE token/citations/done events for one grounded, remembered chat turn."""
+    try:
+        history = await load_messages(checkpointer, thread_id)
+        messages = [*history, {"role": "user", "content": message}]
+        # Save the question first so a turn the user abandons still shows up in the thread.
+        await save_messages(checkpointer, thread_id, messages)
+
+        # ponytail: the previous question gives short follow-ups ("and the second one?")
+        # something to retrieve on; use an LLM query rewrite if topic switches suffer.
+        previous = next((m["content"] for m in reversed(history) if m["role"] == "user"), "")
+        query = f"{previous}\n{message}" if previous and len(message) < 80 else message
+        retrieval = await retrieve(query, source_ids, top_k=top_k)
+
+        prompt = [
+            {
+                "role": "system",
+                "content": CHAT_SYSTEM_PROMPT.format(context=format_context(retrieval.chunks)),
+            },
+            *(
+                {"role": m["role"], "content": m["content"]}
+                for m in messages[-MAX_HISTORY_MESSAGES:]
+            ),
+        ]
+        answer = ""
+        async for chunk in get_llm(temperature=0, streaming=True).astream(prompt):
+            if token := chunk_text(chunk):
+                answer += token
+                yield sse("token", content=token)
+
+        citations = [
+            {
+                "source_id": c.source_id,
+                "source_title": c.source_title,
+                "content": c.content[:200],
+                "page_number": c.page_number,
+                "section_title": c.section_title,
+                "relevance_score": c.relevance_score,
+                "retrieval_method": c.retrieval_method,
+            }
+            for c in retrieval.chunks
+        ]
+        await save_messages(
+            checkpointer,
+            thread_id,
+            [*messages, {"role": "assistant", "content": answer, "citations": citations}],
+        )
+        yield sse("citations", chunks=citations)
+        yield sse(
+            "done", strategy_used=retrieval.strategy_used, latency_ms=retrieval.latency_ms
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.exception("Chat stream failed for thread %s", thread_id)
+        yield sse("error", content="Something went wrong while answering. Please try again.")

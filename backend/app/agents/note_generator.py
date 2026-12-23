@@ -1,29 +1,15 @@
 import json
 import asyncio
-from datetime import datetime, timezone
 from app.core.logging import get_logger
 from sqlalchemy import update
 from app.core.database import get_session
 from app.models.db_models import StudySession
-from app.core.llm_factory import get_llm
+from app.core.llm_factory import chunk_text, get_llm
 from app.agents.prompts import NOTE_SYSTEM_PROMPT
+from app.agents.grounded_chat import format_context
 from app.retrieval.hybrid_retriever import retrieve
 
 logger = get_logger(__name__)
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
-def _format_context(chunks) -> str:
-    """Format RetrievedChunk list into a numbered context block with citations."""
-    parts = []
-    for i, chunk in enumerate(chunks, 1):
-        source = getattr(chunk, "source_title", "Unknown Source")
-        page = getattr(chunk, "page_number", "?")
-        parts.append(f"[{i}] (Source: {source}, p.{page})\n{chunk.content}")
-    return "\n\n".join(parts)
 
 
 async def stream_notes(
@@ -35,7 +21,7 @@ async def stream_notes(
     """Async generator yielding SSE-formatted strings for note generation."""
     try:
         retrieval = await retrieve(topic, source_ids, top_k=8)
-        context = _format_context(retrieval.chunks)
+        context = format_context(retrieval.chunks)
 
         llm = get_llm(temperature=0, streaming=True)
         messages = [
@@ -45,7 +31,7 @@ async def stream_notes(
 
         full_notes: list[str] = []
         async for chunk in llm.astream(messages):
-            token = chunk.content
+            token = chunk_text(chunk)
             if token:
                 full_notes.append(token)
                 payload = json.dumps({"type": "notes_chunk", "content": token})
@@ -71,7 +57,7 @@ async def stream_notes(
     except asyncio.CancelledError:
         # Client disconnected — clean exit, no re-raise needed for SSE generators
         return
-    except Exception as exc:
+    except Exception:
         logger.exception("Notes stream failed for session %s", session_id)
-        payload = json.dumps({"type": "error", "content": str(exc)})
+        payload = json.dumps({"type": "error", "content": "The notes could not be generated. Please try again."})
         yield f"event: error\ndata: {payload}\n\n"

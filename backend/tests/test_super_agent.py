@@ -100,8 +100,8 @@ async def test_sup01_retrieve_called_with_all_source_ids():
     mock_cp = _make_checkpointer_mock()
 
     with patch("app.agents.super_agent.get_session", fake_get_session), \
-         patch("app.agents.super_agent.retrieve", mock_retrieve), \
-         patch("app.agents.super_agent.get_llm", return_value=mock_llm):
+         patch("app.agents.grounded_chat.retrieve", mock_retrieve), \
+         patch("app.agents.grounded_chat.get_llm", return_value=mock_llm):
         from app.agents.super_agent import stream_super_chat
         await collect(stream_super_chat(
             message="test",
@@ -126,7 +126,7 @@ async def test_sup02_empty_kb_yields_error_event():
     mock_cp = _make_checkpointer_mock()
 
     with patch("app.agents.super_agent.get_session", fake_get_session), \
-         patch("app.agents.super_agent.retrieve", mock_retrieve):
+         patch("app.agents.grounded_chat.retrieve", mock_retrieve):
         from app.agents.super_agent import stream_super_chat
         events = await collect(stream_super_chat(
             message="test",
@@ -149,7 +149,7 @@ async def test_sup02_retrieve_not_called_when_empty_kb():
     mock_cp = _make_checkpointer_mock()
 
     with patch("app.agents.super_agent.get_session", fake_get_session), \
-         patch("app.agents.super_agent.retrieve", mock_retrieve):
+         patch("app.agents.grounded_chat.retrieve", mock_retrieve):
         from app.agents.super_agent import stream_super_chat
         await collect(stream_super_chat(
             message="test",
@@ -174,8 +174,8 @@ async def test_sup03_thread_id_passed_unchanged_to_checkpointer():
     frontend_thread_id = "my-frontend-uuid"
 
     with patch("app.agents.super_agent.get_session", fake_get_session), \
-         patch("app.agents.super_agent.retrieve", mock_retrieve), \
-         patch("app.agents.super_agent.get_llm", return_value=mock_llm):
+         patch("app.agents.grounded_chat.retrieve", mock_retrieve), \
+         patch("app.agents.grounded_chat.get_llm", return_value=mock_llm):
         from app.agents.super_agent import stream_super_chat
         await collect(stream_super_chat(
             message="hi",
@@ -183,7 +183,7 @@ async def test_sup03_thread_id_passed_unchanged_to_checkpointer():
             checkpointer=mock_cp,
         ))
 
-    mock_cp.aput.assert_called_once()
+    mock_cp.aput.assert_called()
     aput_call = mock_cp.aput.call_args
     # aput(config, checkpoint, metadata, channel_versions)
     config_arg = aput_call[0][0] if len(aput_call[0]) > 0 else aput_call[1].get("config")
@@ -204,8 +204,8 @@ async def test_sup04_sse_event_sequence():
     mock_cp = _make_checkpointer_mock()
 
     with patch("app.agents.super_agent.get_session", fake_get_session), \
-         patch("app.agents.super_agent.retrieve", mock_retrieve), \
-         patch("app.agents.super_agent.get_llm", return_value=mock_llm):
+         patch("app.agents.grounded_chat.retrieve", mock_retrieve), \
+         patch("app.agents.grounded_chat.get_llm", return_value=mock_llm):
         from app.agents.super_agent import stream_super_chat
         events = await collect(stream_super_chat(
             message="test",
@@ -241,8 +241,8 @@ async def test_sup04_token_event_json_shape():
     mock_cp = _make_checkpointer_mock()
 
     with patch("app.agents.super_agent.get_session", fake_get_session), \
-         patch("app.agents.super_agent.retrieve", mock_retrieve), \
-         patch("app.agents.super_agent.get_llm", return_value=mock_llm):
+         patch("app.agents.grounded_chat.retrieve", mock_retrieve), \
+         patch("app.agents.grounded_chat.get_llm", return_value=mock_llm):
         from app.agents.super_agent import stream_super_chat
         events = await collect(stream_super_chat(
             message="test",
@@ -269,8 +269,8 @@ async def test_sup04_citations_event_json_shape():
     mock_cp = _make_checkpointer_mock()
 
     with patch("app.agents.super_agent.get_session", fake_get_session), \
-         patch("app.agents.super_agent.retrieve", mock_retrieve), \
-         patch("app.agents.super_agent.get_llm", return_value=mock_llm):
+         patch("app.agents.grounded_chat.retrieve", mock_retrieve), \
+         patch("app.agents.grounded_chat.get_llm", return_value=mock_llm):
         from app.agents.super_agent import stream_super_chat
         events = await collect(stream_super_chat(
             message="test",
@@ -296,8 +296,8 @@ async def test_sup04_done_event_json_shape():
     mock_cp = _make_checkpointer_mock()
 
     with patch("app.agents.super_agent.get_session", fake_get_session), \
-         patch("app.agents.super_agent.retrieve", mock_retrieve), \
-         patch("app.agents.super_agent.get_llm", return_value=mock_llm):
+         patch("app.agents.grounded_chat.retrieve", mock_retrieve), \
+         patch("app.agents.grounded_chat.get_llm", return_value=mock_llm):
         from app.agents.super_agent import stream_super_chat
         events = await collect(stream_super_chat(
             message="test",

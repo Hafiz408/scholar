@@ -127,15 +127,16 @@ class SuperThreadSummary(BaseModel):
     updated_at: Optional[datetime] = None
 
 
-class SuperThreadMessage(BaseModel):
+class ThreadMessage(BaseModel):
     role: str
     content: str
+    citations: list[dict] = []
 
 
 class SuperThreadDetail(BaseModel):
     thread_id: str
     title: Optional[str] = None
-    messages: list[SuperThreadMessage]
+    messages: list[ThreadMessage]
 
 
 # LangGraph State
