@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { getSession } from '@/lib/api'
 import type { StudySession } from '@/types'
 import SessionNotes from '@/components/SessionNotes'
@@ -34,11 +34,12 @@ export default function StudySessionPage({ params }: PageProps) {
   // undefined = not triggered, null = triggered with no session data
   const [followupSession, setFollowupSession] = useState<StudySession | null | undefined>(undefined)
 
-  useEffect(() => {
+  const refresh = useCallback(() => {
     getSession(sessionId)
-      .then((data) => setSession(data))
-      .catch((err) => setLoadError(err.message ?? 'Failed to load session'))
+      .then(setSession)
+      .catch((err) => setLoadError(err.detail ?? 'This session could not be loaded.'))
   }, [sessionId])
+  useEffect(refresh, [refresh])
 
   // ── Error state ──────────────────────────────────────────────────────────────
   if (loadError) {
@@ -117,6 +118,8 @@ export default function StudySessionPage({ params }: PageProps) {
           variant="primary"
           size="sm"
           onClick={() => setMode('quiz')}
+          disabled={!session.notes_markdown}
+          title={session.notes_markdown ? undefined : 'Available once your notes are ready'}
         >
           Start Quiz
         </Button>
@@ -165,8 +168,8 @@ export default function StudySessionPage({ params }: PageProps) {
         )}
 
         {/* ── STUDY MODE: two-pane split ─────────────────────────────────── */}
-        {mode === 'study' && (
-          <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 pb-6 lg:grid-cols-2">
+        {/* Hidden rather than unmounted, so chat and quiz answers survive switching */}
+          <div className={mode === 'study' ? 'grid min-h-0 flex-1 grid-cols-1 gap-4 pb-6 lg:grid-cols-2' : 'hidden'}>
             {/* Left pane — Notes */}
             <Card className="flex min-h-0 flex-col overflow-hidden p-0">
               {/* Pane header */}
@@ -185,6 +188,7 @@ export default function StudySessionPage({ params }: PageProps) {
                 <SessionNotes
                   sessionId={sessionId}
                   initialNotes={session.notes_markdown ?? null}
+                  onReady={refresh}
                 />
               </div>
             </Card>
@@ -203,11 +207,9 @@ export default function StudySessionPage({ params }: PageProps) {
               </div>
             </Card>
           </div>
-        )}
 
         {/* ── QUIZ MODE: full-width takeover ─────────────────────────────── */}
-        {mode === 'quiz' && (
-          <div className="flex min-h-0 flex-1 flex-col pb-6">
+          <div className={mode === 'quiz' ? 'flex min-h-0 flex-1 flex-col pb-6' : 'hidden'}>
             {/* Back affordance */}
             <div className="mb-4 shrink-0">
               <Button
@@ -238,15 +240,11 @@ export default function StudySessionPage({ params }: PageProps) {
               <QuizPanel
                 sessionId={sessionId}
                 goalId={session.goal_id}
-                onFollowupAdded={(s) => {
-                  setFollowupSession(s ?? null)
-                  // Return to study mode so the alert is visible
-                  setMode('study')
-                }}
+                onCompleted={refresh}
+                onFollowupAdded={(s) => setFollowupSession(s ?? null)}
               />
             </Card>
           </div>
-        )}
       </div>
     </div>
   )

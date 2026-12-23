@@ -1,5 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Gzip buffers the SSE streams, so answers would arrive all at once.
+  compress: false,
   // Do not 308-strip trailing slashes before applying rewrites. Without this,
   // `/api/knowledge/` is redirected to `/api/knowledge`, then proxied to the
   // backend without a slash, which FastAPI 307-redirects to an absolute

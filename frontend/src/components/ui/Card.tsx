@@ -19,7 +19,7 @@ export default function Card({
   return (
     <div
       className={[
-        'rounded-xl border border-surface-border bg-surface-card p-6 shadow-card transition-all',
+        'card transition-all',
         interactive ? 'cursor-pointer hover:-translate-y-0.5 hover:shadow-lift' : '',
         className,
       ].join(' ')}

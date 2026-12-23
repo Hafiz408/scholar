@@ -6,7 +6,7 @@ import { streamSuperChat } from '@/lib/sse'
 import { useSuperThreads, useSuperThread, useSources } from '@/lib/hooks'
 import { Button } from '@/components/ui'
 import ThreadRail from '@/components/super/ThreadRail'
-import MessageBubble from '@/components/super/MessageBubble'
+import MessageBubble from '@/components/MessageBubble'
 import type { ChatMessage } from '@/types'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -58,18 +58,13 @@ export default function SuperPage() {
     if (seededThreadIdRef.current === activeThreadId) return
     if (isStreaming) return
 
-    const serverMessages: ChatMessage[] = threadDetail.messages.map((m) => ({
-      role: m.role as 'user' | 'assistant',
-      content: m.content,
-      citations: [],
-    }))
-    setMessages(serverMessages)
+    setMessages(threadDetail.messages)
     seededThreadIdRef.current = activeThreadId
   }, [threadDetail, activeThreadId, isStreaming])
 
   // ── Auto-scroll ──────────────────────────────────────────────────────────────
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    if (messages.length) messagesEndRef.current?.scrollIntoView({ block: 'nearest' })
   }, [messages])
 
   // ── SSE cleanup on unmount ───────────────────────────────────────────────────
@@ -110,7 +105,10 @@ export default function SuperPage() {
     if (!msg || isStreaming) return
 
     setInput('')
+    if (textareaRef.current) textareaRef.current.style.height = 'auto'
     setIsStreaming(true)
+    // This thread's messages now live here; a reload from the server must not replace them.
+    seededThreadIdRef.current = activeThreadId
 
     // Optimistically append user + empty assistant bubbles.
     setMessages((prev) => [
@@ -151,6 +149,7 @@ export default function SuperPage() {
       () => {
         setIsStreaming(false)
         mutate('super-threads')
+        mutate(['super-thread', activeThreadId])
       },
       // onError
       (errMsg) => {
@@ -160,7 +159,7 @@ export default function SuperPage() {
           if (last?.role === 'assistant') {
             updated[updated.length - 1] = {
               ...last,
-              content: `Error: ${errMsg}`,
+              content: [last.content, `_${errMsg}_`].filter(Boolean).join('\n\n'),
             }
           }
           return updated
@@ -268,7 +267,8 @@ export default function SuperPage() {
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder="Ask across all your books… (Enter to send, Shift+Enter for newline)"
-              disabled={isStreaming}
+              readOnly={isStreaming}
+              aria-label="Ask across all your books"
               className={[
                 'flex-1 resize-none rounded-xl border border-surface-border bg-surface px-4 py-3 text-sm text-ink-soft placeholder:text-ink-muted',
                 'focus:border-primary-400 focus:outline-none focus:ring-2 focus:ring-primary-400/30',

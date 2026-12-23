@@ -20,7 +20,7 @@
   /* Ink */
   --color-ink: #1c1a17;
   --color-ink-soft: #4a463f;
-  --color-ink-muted: #8a857b;
+  --color-ink-muted: #6f6a61;
 }
 
 /* ─── Base element styles ──────────────────────────────────────────────────── */
@@ -43,6 +43,13 @@
   h3,
   h4 {
     color: var(--color-ink);
+  }
+}
+
+/* In the components layer so utilities such as p-0 or bg-danger-50 override it. */
+@layer components {
+  .card {
+    @apply rounded-xl border border-surface-border bg-surface-card p-6 shadow-card;
   }
 }
 

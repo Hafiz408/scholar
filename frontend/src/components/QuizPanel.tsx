@@ -10,10 +10,11 @@ type QuizPhase = 'idle' | 'generating' | 'active' | 'results'
 interface QuizPanelProps {
   sessionId: string
   goalId: string
+  onCompleted?: () => void
   onFollowupAdded?: (session: StudySession | null) => void
 }
 
-export default function QuizPanel({ sessionId, goalId, onFollowupAdded }: QuizPanelProps) {
+export default function QuizPanel({ sessionId, goalId, onCompleted, onFollowupAdded }: QuizPanelProps) {
   const router = useRouter()
   const [phase, setPhase] = useState<QuizPhase>('idle')
   const [questions, setQuestions] = useState<QuizQuestion[]>([])
@@ -49,6 +50,7 @@ export default function QuizPanel({ sessionId, goalId, onFollowupAdded }: QuizPa
       const quizResult = await submitQuiz(sessionId, { answers })
       setResult(quizResult)
       setPhase('results')
+      onCompleted?.()
       if (quizResult.followup_session_added && onFollowupAdded) {
         onFollowupAdded(quizResult.followup_session ?? null)
       }

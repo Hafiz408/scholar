@@ -131,13 +131,8 @@ export interface SuperThreadSummary {
   updated_at: string;
 }
 
-export interface SuperThreadMessage {
-  role: string;
-  content: string;
-}
-
 export interface SuperThreadDetail {
   thread_id: string;
   title: string | null;
-  messages: SuperThreadMessage[];
+  messages: ChatMessage[];
 }

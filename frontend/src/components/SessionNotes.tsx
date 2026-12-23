@@ -1,75 +1,69 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import Markdown from '@/components/Markdown'
+import { Button } from '@/components/ui'
 import { streamNotes } from '@/lib/sse'
 
 interface SessionNotesProps {
   sessionId: string
   initialNotes?: string | null
+  onReady?: () => void
 }
 
-export default function SessionNotes({ sessionId, initialNotes }: SessionNotesProps) {
+export default function SessionNotes({ sessionId, initialNotes, onReady }: SessionNotesProps) {
   const [notesContent, setNotesContent] = useState<string>(initialNotes ?? '')
   const [streaming, setStreaming] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
-  const hasStarted = useRef(false)
+  const [attempt, setAttempt] = useState(0)
+  const onReadyRef = useRef(onReady)
+  onReadyRef.current = onReady
 
   useEffect(() => {
-    // If notes are already available, show them without re-streaming
     if (initialNotes) {
       setNotesContent(initialNotes)
       return
     }
 
-    // Guard against double-invocation (StrictMode, etc.)
-    if (hasStarted.current) return
-    hasStarted.current = true
-    setStreaming(true)
-    setError(null)
-
-    const cleanup = streamNotes(
-      sessionId,
-      // onChunk: append chunk to content
-      (chunk: string) => {
-        setNotesContent((prev) => prev + chunk)
-      },
-      // onDone
-      () => {
-        setStreaming(false)
-      },
-      // onError
-      (msg: string) => {
-        setStreaming(false)
-        setError(msg)
-      }
-    )
+    let cancel: (() => void) | undefined
+    // Deferred so React StrictMode's mount/unmount/mount doesn't pay for the notes twice.
+    const timer = setTimeout(() => {
+      setNotesContent('')
+      setError(null)
+      setStreaming(true)
+      cancel = streamNotes(
+        sessionId,
+        (chunk) => setNotesContent((prev) => prev + chunk),
+        () => {
+          setStreaming(false)
+          onReadyRef.current?.()
+        },
+        (msg) => {
+          setStreaming(false)
+          setError(msg)
+        }
+      )
+    }, 0)
 
     return () => {
-      cleanup()
-      // Reset guard so that if sessionId changes, streaming can restart
-      hasStarted.current = false
+      clearTimeout(timer)
+      cancel?.()
     }
-  }, [sessionId, initialNotes])
+  }, [sessionId, initialNotes, attempt])
 
   return (
-    <div className="prose prose-sm max-w-none">
-      {streaming && notesContent.length === 0 && (
-        <p className="text-gray-500 text-sm animate-pulse">Generating notes...</p>
-      )}
-
-      {notesContent.length > 0 && (
-        <>
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{notesContent}</ReactMarkdown>
-          {streaming && (
-            <span className="text-gray-400 text-sm">...</span>
-          )}
-        </>
-      )}
-
+    <div>
+      <p role="status" className="text-sm text-ink-muted">
+        {streaming && (notesContent ? 'Writing your notes…' : 'Reading your book…')}
+      </p>
+      {notesContent && <Markdown>{notesContent}</Markdown>}
       {error && (
-        <p className="text-red-500 text-sm mt-2">{error}</p>
+        <div role="alert" className="mt-3 space-y-2 text-sm text-danger-600">
+          <p>{error}</p>
+          <Button variant="secondary" size="sm" onClick={() => setAttempt((n) => n + 1)}>
+            Try again
+          </Button>
+        </div>
       )}
     </div>
   )

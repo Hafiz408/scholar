@@ -1,4 +1,5 @@
 import type {
+  ChatMessage,
   KnowledgeSource,
   StudyPlan,
   StudySession,
@@ -248,55 +249,12 @@ export async function getSuperThread(threadId: string): Promise<SuperThreadDetai
 
 // ─── Sessions endpoints ───────────────────────────────────────────────────────
 
-/**
- * Returns the URL for the SSE session-start endpoint.
- * Used by sse.ts to construct the fetchEventSource request.
- */
-export function startSession(sessionId: string): string {
-  return `${API_BASE}/sessions/${sessionId}/start`
-}
-
 export async function getSession(sessionId: string): Promise<StudySession> {
   return request<StudySession>(`/sessions/${sessionId}`)
 }
 
-/**
- * Initiates a POST to the chat SSE endpoint and returns the raw Response.
- * sse.ts streamChat uses this to process token/citations/done events.
- * parseJson:false routes through the shared error handling but hands back the
- * untouched Response for the SSE consumer to stream.
- */
-export async function sendChatMessage(
-  sessionId: string,
-  message: string
-): Promise<Response> {
-  const path = `/sessions/${sessionId}/chat`
-  const method = 'POST'
-
-  let res: Response
-  try {
-    res = await fetch(`${API_BASE}${path}`, {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message }),
-    })
-  } catch (err) {
-    logger.error(`[api] ${method} ${path} — network error`, err)
-    throw new ApiError({
-      status: 0,
-      detail: err instanceof Error ? err.message : 'network request failed',
-      method,
-      path,
-    })
-  }
-
-  if (!res.ok) {
-    const detail = await extractDetail(res)
-    logger.error(`[api] ${method} ${path} — ${res.status}`, detail)
-    throw new ApiError({ status: res.status, detail, method, path })
-  }
-
-  return res
+export async function getSessionChat(sessionId: string): Promise<ChatMessage[]> {
+  return request<ChatMessage[]>(`/sessions/${sessionId}/chat`)
 }
 
 // ─── Quiz endpoints ───────────────────────────────────────────────────────────

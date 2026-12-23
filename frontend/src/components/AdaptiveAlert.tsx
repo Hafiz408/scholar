@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import type { StudySession } from '@/types'
 
 interface AdaptiveAlertProps {
@@ -14,7 +15,8 @@ export default function AdaptiveAlert({ session, onDismiss }: AdaptiveAlertProps
         <p className="text-amber-800 font-medium text-sm">Follow-up session added</p>
         {session && (
           <p className="text-amber-700 text-sm mt-0.5">
-            A new session &quot;{session.title}&quot; has been added to your study plan to reinforce weak areas.
+            A new session &quot;{session.title}&quot; has been added to your study plan to reinforce weak areas.{' '}
+            <Link href={`/study/${session.id}`} className="font-medium underline">Open it</Link>
           </p>
         )}
         {!session && (
