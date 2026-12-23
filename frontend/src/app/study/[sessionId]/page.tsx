@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
+import { focusSoon } from '@/lib/focus'
 import { errorMessage, getSession } from '@/lib/api'
 import type { StudySession } from '@/types'
 import SessionNotes from '@/components/SessionNotes'
@@ -111,7 +112,11 @@ export default function StudySessionPage() {
         <Button
           variant="primary"
           size="sm"
-          onClick={() => setMode('quiz')}
+          id="take-quiz"
+          onClick={() => {
+            setMode('quiz')
+            focusSoon('back-to-session')
+          }}
           disabled={!session.notes_markdown}
           title={session.notes_markdown ? undefined : 'Available once your notes are ready'}
         >
@@ -224,7 +229,11 @@ export default function StudySessionPage() {
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setMode('study')}
+                id="back-to-session"
+                onClick={() => {
+                  setMode('study')
+                  focusSoon('take-quiz')
+                }}
                 className="gap-1.5"
               >
                 <svg

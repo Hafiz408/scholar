@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import QuestionList from '@/components/QuestionList'
 import QuestionReview from '@/components/QuestionReview'
 import { Button } from '@/components/ui'
+import { focusSoon } from '@/lib/focus'
 import { errorMessage, generateQuiz, submitQuiz } from '@/lib/api'
 import type { QuizQuestion, QuizResult, StudySession } from '@/types'
 
@@ -46,6 +47,7 @@ export default function QuizPanel({
       await action()
     } catch (err) {
       setError(errorMessage(err))
+      focusSoon('quiz-action')
     } finally {
       setBusy(false)
     }
@@ -86,7 +88,7 @@ export default function QuizPanel({
             Five questions on this session&apos;s notes.
             {!!bestScore && ` Your best score so far is ${Math.round(bestScore * 100)}%, and a retake can't lower it.`}
           </p>
-          <Button onClick={start} disabled={busy}>
+          <Button id="quiz-action" onClick={start} disabled={busy}>
             {busy ? 'Writing your questions…' : 'Begin quiz'}
           </Button>
         </div>
@@ -100,7 +102,7 @@ export default function QuizPanel({
             answers={answers}
             onAnswer={(i, option) => setAnswers((prev) => ({ ...prev, [i]: option }))}
           />
-          <Button onClick={submit} disabled={unanswered > 0 || busy} className="w-full">
+          <Button id="quiz-action" onClick={submit} disabled={unanswered > 0 || busy} className="w-full">
             {busy ? 'Marking…' : unanswered ? `${unanswered} left to answer` : 'Submit quiz'}
           </Button>
         </>
@@ -114,7 +116,7 @@ export default function QuizPanel({
               {result.correct_count} of {result.total_questions} correct.{' '}
               {passed
                 ? 'Well done, you know this topic.'
-                : 'Not there yet, and that is fine. Read the answers below, then try new questions. A practice session on what you missed is in your plan too.'}
+                : 'Not there yet, and that is fine. Read the answers below, then try new questions. Your plan also has an optional practice session on what you missed.'}
             </p>
           </div>
           <QuestionReview questions={questions} answers={answers} results={result.per_question} />

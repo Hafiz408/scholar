@@ -42,6 +42,7 @@ export interface StudySession {
   status: SessionStatus;
   quiz_score?: number;
   notes_markdown?: string;
+  followup_for?: string | null; // set on optional practice sessions
   created_at: string;
 }
 

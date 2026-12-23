@@ -70,6 +70,14 @@ export default function ActiveGoals() {
         </div>
       )}
 
+      {data?.some((g) => g.status === 'complete') && (
+        <p className="mt-4 text-sm text-ink-muted">
+          <Link href="/goals" className="font-medium text-primary-700 underline">
+            {data.filter((g) => g.status === 'complete').length} completed
+          </Link>
+        </p>
+      )}
+
       {/* Empty state — no active goals */}
       {!isLoading && !error && data && activeGoals.length === 0 && (
         <p className="text-sm text-ink-muted">

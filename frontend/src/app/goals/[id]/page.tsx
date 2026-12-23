@@ -153,10 +153,11 @@ export default function GoalDetailPage() {
   }
 
   // ── Derived values ──
-  const completed = plan.sessions.filter((s) => s.status === 'complete').length
-  const total = plan.sessions.length
+  const planned = plan.sessions.filter((s) => !s.followup_for) // follow-ups are optional
+  const completed = planned.filter((s) => s.status === 'complete').length
+  const total = planned.length
   const allSessionsComplete =
-    total > 0 && plan.sessions.every((s) => s.status === 'complete')
+    total > 0 && completed === total
 
   // Average quiz score: only sessions that are complete AND have a quiz_score
   const scoredSessions = plan.sessions.filter(

@@ -12,10 +12,10 @@ export default function AdaptiveAlert({ session, onDismiss }: AdaptiveAlertProps
   return (
     <div className="bg-amber-50 border border-amber-300 rounded-lg px-4 py-3 flex items-start justify-between gap-3">
       <div>
-        <p className="text-amber-800 font-medium text-sm">Follow-up session added</p>
+        <p className="text-amber-800 font-medium text-sm">Optional practice added</p>
         {session && (
           <p className="text-amber-700 text-sm mt-0.5">
-            A new session &quot;{session.title}&quot; has been added to your study plan to reinforce weak areas.{' '}
+            &quot;{session.title}&quot; is in your study plan if you want more practice on what you missed.{' '}
             <Link href={`/study/${session.id}`} className="font-medium underline">Open it</Link>
           </p>
         )}

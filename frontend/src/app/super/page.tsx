@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { mutate } from 'swr'
 import { streamSuperChat } from '@/lib/sse'
 import { deleteSuperThread, errorMessage, followConversation, getSuperThread } from '@/lib/api'
+import { focusSoon } from '@/lib/focus'
 import { useSuperThreads, useSources } from '@/lib/hooks'
 import { Button } from '@/components/ui'
 import ThreadRail from '@/components/super/ThreadRail'
@@ -79,7 +80,8 @@ export default function SuperPage() {
           setMessages(pending ? [...loaded, { role: 'assistant', content: '', citations: [] }] : loaded)
           setIsStreaming(pending)
         },
-        () =>
+        () => {
+          setStatus('This conversation could not be loaded')
           setMessages([
             {
               role: 'assistant',
@@ -87,6 +89,7 @@ export default function SuperPage() {
               citations: [],
             },
           ])
+        }
       )
     },
     [activeThreadId]
@@ -111,6 +114,7 @@ export default function SuperPage() {
     if (textareaRef.current) textareaRef.current.style.height = 'auto'
     setIsStreaming(true)
     setStatus('Scholar is answering')
+    textareaRef.current?.focus()
 
     // Optimistically append user + empty assistant bubbles.
     setMessages((prev) => [
@@ -208,7 +212,10 @@ export default function SuperPage() {
         isLoading={threadsLoading}
         failed={Boolean(threadsError)}
         open={railOpen}
-        onClose={() => setRailOpen(false)}
+        onClose={() => {
+          if (railOpen) focusSoon('open-chats')
+          setRailOpen(false)
+        }}
         onDeleteThread={handleDeleteThread}
         activeThreadId={activeThreadId}
         onNewChat={handleNewChat}
@@ -216,10 +223,10 @@ export default function SuperPage() {
       />
 
       {/* ── Conversation pane (right) ──────────────────────────────────────── */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden" inert={railOpen}>
         {/* Header */}
         <header className="flex flex-shrink-0 items-center justify-between border-b border-surface-border bg-surface-card px-4 py-3 shadow-soft md:px-6 md:py-4">
-          <Button variant="secondary" size="sm" className="mr-3 md:hidden" onClick={() => setRailOpen(true)}>
+          <Button variant="secondary" size="sm" id="open-chats" className="mr-3 md:hidden" onClick={() => setRailOpen(true)}>
             Chats
           </Button>
           <div className="min-w-0 flex-1">

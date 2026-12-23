@@ -55,6 +55,7 @@ export default function SessionNotes({ sessionId, initialNotes, onReady }: Sessi
   return (
     <div>
       <p role="status" className="text-sm text-ink-muted">
+        {!streaming && notesContent && !error && <span className="sr-only">Your notes are ready</span>}
         {streaming && !initialNotes && (notesContent ? 'Writing your notes…' : 'Reading your book…')}
       </p>
       {notes && <Markdown>{notes}</Markdown>}

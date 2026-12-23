@@ -119,7 +119,7 @@ export default function ThreadRail({
                     >
                       {thread.title?.trim() || 'Untitled'}
                     </p>
-                    <p className="mt-0.5 text-xs text-ink-muted">
+                    <p className={`mt-0.5 text-xs ${isActive ? 'text-ink-soft' : 'text-ink-muted'}`}>
                       {formatRelative(thread.updated_at)}
                       {thread.message_count > 0 && (
                         <> · {thread.message_count} question{thread.message_count !== 1 ? 's' : ''}</>

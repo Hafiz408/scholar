@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useDropzone } from 'react-dropzone'
 import { Badge, Button, Card, ErrorState, LinkButton, Skeleton } from '@/components/ui'
+import { focusSoon } from '@/lib/focus'
 import { deleteSource, errorMessage, uploadSource } from '@/lib/api'
 import { useSources } from '@/lib/hooks'
 import type { KnowledgeSource } from '@/types'
@@ -27,8 +28,10 @@ export default function KnowledgeUpload() {
     try {
       await action()
       await mutate()
+      return true
     } catch (err) {
       setError(errorMessage(err))
+      return false
     } finally {
       setBusy(false)
     }
@@ -53,7 +56,7 @@ export default function KnowledgeUpload() {
 
   function remove(source: KnowledgeSource) {
     if (window.confirm(`Remove "${source.title}"? This can't be undone.`)) {
-      run(() => deleteSource(source.id))
+      run(() => deleteSource(source.id)).then(() => focusSoon('sources-heading'))
     }
   }
 
@@ -79,7 +82,7 @@ export default function KnowledgeUpload() {
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          if (url.trim()) upload('url', url.trim()).then(() => setUrl(''))
+          if (url.trim()) upload('url', url.trim()).then((added) => added && setUrl(''))
         }}
       >
         <label htmlFor="source-url" className="mb-1 block text-sm font-medium text-ink">
@@ -103,7 +106,7 @@ export default function KnowledgeUpload() {
       {error && <ErrorState message={error} />}
 
       <section aria-labelledby="sources-heading">
-        <h2 id="sources-heading" className="mb-3 font-serif text-lg font-semibold text-ink">
+        <h2 id="sources-heading" tabIndex={-1} className="focus:outline-none mb-3 font-serif text-lg font-semibold text-ink">
           Your sources
         </h2>
         {loadError ? (

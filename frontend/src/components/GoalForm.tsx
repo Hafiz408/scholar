@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button, Card, ErrorState, LinkButton, Skeleton } from '@/components/ui'
+import { focusSoon } from '@/lib/focus'
 import { createGoal, errorMessage } from '@/lib/api'
 import { useSources } from '@/lib/hooks'
 
@@ -60,6 +61,7 @@ export default function GoalForm() {
     } catch (err) {
       setError(errorMessage(err))
       setSubmitting(false)
+      focusSoon('create-goal')
     }
   }
 
@@ -144,7 +146,10 @@ export default function GoalForm() {
 
         {error && <ErrorState message={error} />}
 
-        <Button type="submit" disabled={submitting}>
+        <p role="status" className="sr-only">
+          {submitting ? 'Building your plan' : ''}
+        </p>
+        <Button id="create-goal" type="submit" disabled={submitting}>
           {submitting ? 'Building your plan, about 10 seconds…' : 'Create study plan'}
         </Button>
       </form>

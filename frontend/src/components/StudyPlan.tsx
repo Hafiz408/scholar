@@ -2,13 +2,18 @@ import Link from 'next/link'
 import { Badge, Card } from '@/components/ui'
 import type { StudySession } from '@/types'
 
-/** The ordered sessions of a goal. A session unlocks once the one before it is complete. */
+/** The ordered sessions of a goal. A session unlocks once the planned one before it is complete. */
 export default function StudyPlan({ sessions }: { sessions: StudySession[] }) {
   return (
     <ol className="space-y-3">
       {sessions.map((session, i) => {
+        // Follow-ups are optional practice: never locked, and never in the way.
+        const previous = sessions.slice(0, i).findLast((s) => !s.followup_for)
         const locked =
-          session.status === 'pending' && i > 0 && sessions[i - 1].status !== 'complete'
+          session.status === 'pending' &&
+          !session.followup_for &&
+          previous !== undefined &&
+          previous.status !== 'complete'
         const score = session.quiz_score
 
         const card = (
@@ -24,7 +29,8 @@ export default function StudyPlan({ sessions }: { sessions: StudySession[] }) {
               <p className="mt-0.5 text-sm text-ink-soft">{session.topic}</p>
               <p className="mt-1 text-xs text-ink-muted">
                 About {session.estimated_minutes} min
-                {locked && ` · Opens after session ${sessions[i - 1].session_number}`}
+                {session.followup_for && ' · Optional practice'}
+                {locked && ` · Opens after session ${previous?.session_number}`}
               </p>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1">
