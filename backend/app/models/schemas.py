@@ -13,6 +13,7 @@ class KnowledgeSource(BaseModel):
     page_count: int
     pageindex_doc_id: Optional[str] = None  # None = vector-only fallback
     status: Literal["pending", "indexing_pageindex", "indexing_vectors", "ready", "failed"]
+    error: Optional[str] = None
     created_at: datetime
 
 

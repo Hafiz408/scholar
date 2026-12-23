@@ -42,6 +42,7 @@ export interface QuizSubmissionRequest {
 export interface IngestionStatus {
   source_id: string
   status: string
+  error?: string | null
 }
 
 // ─── Error handling ───────────────────────────────────────────────────────────

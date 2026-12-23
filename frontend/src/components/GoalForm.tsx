@@ -20,7 +20,7 @@ export default function GoalForm() {
 
   useEffect(() => {
     listSources()
-      .then(setSources)
+      .then((all) => setSources(all.filter((s) => s.status === 'ready')))
       .catch(() => {
         // Non-fatal: form still works without source list
         setSources([])

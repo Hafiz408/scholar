@@ -52,6 +52,7 @@ class KnowledgeSource(Base):
     url: Mapped[str | None] = mapped_column(Text, nullable=True)
     page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     pageindex_doc_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)  # why indexing failed
     status: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -87,6 +88,8 @@ class StudySession(Base):
     quiz_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     notes_markdown: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Set on remedial sessions: the session whose quiz was failed.
+    followup_for: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Folded in from a former ALTER TABLE.
     quiz_questions: Mapped[str | None] = mapped_column(Text, nullable=True)
 

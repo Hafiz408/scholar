@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 import uuid
 from app.core.logging import get_logger
 from datetime import datetime, timezone
@@ -12,7 +13,7 @@ from sqlalchemy import select, delete
 
 from app.config import settings
 from app.core.database import get_session
-from app.models.db_models import KnowledgeSource as KnowledgeSourceORM, to_dict
+from app.models.db_models import KnowledgeSource as KnowledgeSourceORM, StudyGoal, to_dict
 from app.models.schemas import KnowledgeSource, IngestionStatus
 from app.ingestion.pipeline import run_ingestion
 from app.ingestion.embedder import delete_chunks_for_source
@@ -54,6 +55,8 @@ async def upload_knowledge(
                 status_code=413,
                 detail=f"File size {size_mb:.1f} MB exceeds limit of {settings.max_upload_size_mb} MB",
             )
+        if b"%PDF-" not in content[:1024]:
+            raise HTTPException(status_code=415, detail="That file is not a PDF.")
         os.makedirs(settings.upload_dir, exist_ok=True)
         save_path = os.path.join(settings.upload_dir, f"{source_id}.pdf")
         with open(save_path, "wb") as fh:
@@ -79,7 +82,7 @@ async def upload_knowledge(
         )
         await session.commit()
 
-    background_tasks.add_task(run_ingestion, source_id, save_path, url, source_type, title)
+    background_tasks.add_task(run_ingestion, source_id, save_path, url, title)
 
     return {"source_id": source_id, "status": "pending"}
 
@@ -105,6 +108,7 @@ async def get_status(source_id: str):
         status=status,
         pages_processed=page_count if status == "ready" else 0,
         total_pages=page_count,
+        error=row["error"],
     )
 
 
@@ -132,6 +136,7 @@ async def list_knowledge_sources():
                     page_count=row["page_count"] or 0,
                     pageindex_doc_id=row["pageindex_doc_id"],
                     status=row["status"],
+                    error=row["error"],
                     # Tolerate a missing/non-string created_at so one bad row never 500s the whole list.
                     created_at=(
                         datetime.fromisoformat(row["created_at"])
@@ -165,7 +170,19 @@ async def delete_knowledge_source(source_id: str):
         if obj is None:
             raise HTTPException(status_code=404, detail="Knowledge source not found")
 
+        used_by = (
+            await session.execute(
+                select(StudyGoal.title).where(StudyGoal.knowledge_source_ids.contains(source_id))
+            )
+        ).scalars().all()
+        if used_by:
+            raise HTTPException(
+                status_code=409,
+                detail=f"This source is used by: {', '.join(used_by)}. Delete the goal first.",
+            )
+
         pageindex_doc_id = obj.pageindex_doc_id
+        file_path = obj.file_path
 
         # Step 2: Delete from pgvector (synchronous — fast operation)
         try:
@@ -183,4 +200,6 @@ async def delete_knowledge_source(source_id: str):
         )
         await session.commit()
 
+    if file_path:
+        Path(file_path).unlink(missing_ok=True)
     return Response(status_code=204)

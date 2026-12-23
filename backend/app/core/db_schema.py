@@ -54,6 +54,10 @@ def init_pgvector_schema():
                 existing, settings.embedding_dimensions,
             )
             cur.execute("DROP TABLE IF EXISTS knowledge_chunks CASCADE")
+            # resume_ingestion() then embeds these again with the new model.
+            cur.execute("SELECT to_regclass('knowledge_sources')")
+            if cur.fetchone()[0]:
+                cur.execute("UPDATE knowledge_sources SET status = 'pending' WHERE status = 'ready'")
         cur.execute(_pgvector_schema(settings.embedding_dimensions))
     conn.close()
 
@@ -73,3 +77,7 @@ async def init_orm_models() -> None:
     async with engine.begin() as conn:
         await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         await conn.run_sync(Base.metadata.create_all)
+        # create_all doesn't alter existing tables.
+        # ponytail: two additive columns; use Alembic once a change isn't purely additive
+        for column in ("knowledge_sources ADD COLUMN IF NOT EXISTS error", "study_sessions ADD COLUMN IF NOT EXISTS followup_for"):
+            await conn.execute(text(f"ALTER TABLE {column} TEXT"))

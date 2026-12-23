@@ -84,6 +84,8 @@ async def build_pageindex_tree(
         return None
 
     try:
+        if _tree_path(source_id).exists():  # re-indexing doesn't change the outline
+            return source_id
         logger.info("PageIndex: building tree for '%s'", doc_title)
         tree = await asyncio.to_thread(_build_tree_sync, file_path)
 

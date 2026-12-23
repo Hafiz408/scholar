@@ -1,15 +1,15 @@
-from datetime import datetime, timezone
+from typing import Annotated, Literal
 
 from app.core.logging import get_logger
 from fastapi import APIRouter, BackgroundTasks, HTTPException
-from pydantic import BaseModel
-from sqlalchemy import select
+from pydantic import BaseModel, Field, StringConstraints
+from sqlalchemy import delete, select
 
 from app.agents.orchestrator import create_goal_with_plan, get_goal_plan
 from app.agents.notion_mcp import run_notion_export
 from app.config import settings
 from app.core.database import get_session
-from app.models.db_models import StudySession, to_dict
+from app.models.db_models import CumulativeTest, KnowledgeSource, StudyGoal, StudySession, to_dict
 from app.models.schemas import GoalSummary
 from app.repositories.goals_repo import list_goals_with_progress
 
@@ -18,17 +18,16 @@ logger = get_logger(__name__)
 router = APIRouter(prefix="/goals", tags=["goals"])
 
 
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
 class CreateGoalRequest(BaseModel):
-    title: str
-    topic: str
-    level: str                    # e.g. "beginner", "intermediate", "advanced"
-    deadline_days: int
-    sessions_per_week: int
-    source_ids: list[str]
+    title: Name
+    topic: Name
+    level: Literal["beginner", "intermediate", "advanced"]
+    deadline_days: int = Field(ge=1, le=365)
+    sessions_per_week: int = Field(ge=1, le=7)
+    source_ids: list[str] = Field(min_length=1)
 
 
 @router.get("", response_model=list[GoalSummary])
@@ -40,12 +39,16 @@ async def list_goals() -> list[dict]:
 @router.post("", status_code=201)
 async def create_goal(body: CreateGoalRequest) -> dict:
     """Create a study goal and generate its session plan via the Planner agent."""
-    if body.deadline_days < 1:
-        raise HTTPException(status_code=422, detail="deadline_days must be >= 1")
-    if body.sessions_per_week < 1:
-        raise HTTPException(status_code=422, detail="sessions_per_week must be >= 1")
-    if not body.source_ids:
-        raise HTTPException(status_code=422, detail="At least one source_id is required")
+    async with get_session() as session:
+        ready = (
+            await session.execute(
+                select(KnowledgeSource.id).where(
+                    KnowledgeSource.id.in_(body.source_ids), KnowledgeSource.status == "ready"
+                )
+            )
+        ).scalars().all()
+    if set(ready) != set(body.source_ids):
+        raise HTTPException(status_code=422, detail="Choose sources that have finished indexing")
 
     result = await create_goal_with_plan(
         title=body.title,
@@ -65,6 +68,18 @@ async def get_goal(goal_id: str) -> dict:
     if result is None:
         raise HTTPException(status_code=404, detail="Goal not found")
     return result
+
+
+@router.delete("/{goal_id}", status_code=204)
+async def delete_goal(goal_id: str) -> None:
+    """Delete a goal with its sessions and tests."""
+    async with get_session() as session:
+        for model in (CumulativeTest, StudySession):
+            await session.execute(delete(model).where(model.goal_id == goal_id))
+        result = await session.execute(delete(StudyGoal).where(StudyGoal.id == goal_id))
+        await session.commit()
+    if result.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Goal not found")
 
 
 @router.post("/{goal_id}/adapt")

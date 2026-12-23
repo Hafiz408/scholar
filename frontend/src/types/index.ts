@@ -15,6 +15,7 @@ export interface KnowledgeSource {
   page_count: number;
   pageindex_doc_id?: string;
   status: IngestionStatus;
+  error?: string | null;
   created_at: string;
 }
 

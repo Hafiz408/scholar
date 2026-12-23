@@ -63,7 +63,7 @@ export default function KnowledgeUpload() {
         setSources((prev) =>
           prev.map((s) => {
             const update = updates.find((u) => u.source_id === s.id)
-            return update ? { ...s, status: update.status as IngestionStatus } : s
+            return update ? { ...s, status: update.status as IngestionStatus, error: update.error } : s
           })
         )
         setPendingSourceIds((prev) =>
@@ -253,6 +253,7 @@ export default function KnowledgeUpload() {
                 </span>
                 <StatusPill status={source.status} />
               </div>
+              {source.error && <p className="ml-3 text-sm text-red-700">{source.error}</p>}
               <button
                 onClick={() => handleDelete(source.id)}
                 className="ml-3 text-gray-400 hover:text-red-500 text-sm flex-shrink-0"
