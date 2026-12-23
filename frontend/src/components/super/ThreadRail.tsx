@@ -55,6 +55,7 @@ export default function ThreadRail({
           variant="secondary"
           size="sm"
           className="w-full justify-start gap-2"
+          id="new-chat"
           key={open ? 'open' : 'closed'}
           autoFocus={open} // the list covers the chat on phones, so focus moves into it
           onClick={() => {

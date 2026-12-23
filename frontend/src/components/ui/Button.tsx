@@ -9,7 +9,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const BASE =
-  'inline-flex items-center justify-center gap-2 rounded-xl font-medium transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400 focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50'
+  'inline-flex items-center justify-center gap-2 rounded-xl font-medium transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400 focus-visible:ring-offset-2 focus-visible:ring-offset-surface aria-disabled:cursor-not-allowed aria-disabled:opacity-50'
 
 const VARIANTS: Record<ButtonVariant, string> = {
   primary:
@@ -38,11 +38,16 @@ export default function Button({
   size = 'md',
   className = '',
   type = 'button',
+  disabled = false,
+  onClick,
   ...props
 }: ButtonProps) {
   return (
     <button
       type={type}
+      // A natively disabled button drops keyboard focus, so stay focusable and ignore presses.
+      aria-disabled={disabled || undefined}
+      onClick={(e) => (disabled ? e.preventDefault() : onClick?.(e))}
       className={buttonClass(variant, size, className)}
       {...props}
     />

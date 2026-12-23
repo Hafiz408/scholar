@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
@@ -28,6 +29,13 @@ function isActive(pathname: string, href: string): boolean {
 
 export default function Nav() {
   const pathname = usePathname()
+  const lastPath = useRef(pathname)
+
+  // The link or button that led here is gone, so start keyboard users at the new page.
+  useEffect(() => {
+    if (lastPath.current !== pathname) document.getElementById('main')?.focus()
+    lastPath.current = pathname
+  }, [pathname])
 
   return (
     <nav

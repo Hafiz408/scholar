@@ -57,6 +57,7 @@ export default function SuperPage() {
   // ── Handlers ─────────────────────────────────────────────────────────────────
 
   const handleNewChat = useCallback(() => {
+    setStatus('')
     cancelRef.current?.()
     cancelRef.current = null
     setIsStreaming(false)
@@ -100,6 +101,7 @@ export default function SuperPage() {
     try {
       await deleteSuperThread(threadId)
       if (threadId === activeThreadId) handleNewChat()
+      focusSoon('new-chat')
       mutate('super-threads')
     } catch (err) {
       window.alert(errorMessage(err))
