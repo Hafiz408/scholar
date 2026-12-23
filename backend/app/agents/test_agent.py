@@ -4,7 +4,7 @@ from app.core.logging import get_logger
 
 from pydantic import BaseModel
 
-from app.core.llm_factory import get_llm
+from app.core.llm_factory import get_structured_llm
 from app.retrieval.hybrid_retriever import retrieve
 
 logger = get_logger(__name__)
@@ -26,7 +26,7 @@ class TestOutput(BaseModel):
     questions: list[TestQuestion]
 
 
-_test_chain = get_llm(temperature=0.3).with_structured_output(TestOutput)
+_test_chain = get_structured_llm(TestOutput, temperature=0.3)
 
 
 async def generate_test(

@@ -1,7 +1,7 @@
 import asyncio
 import uuid
 from pydantic import BaseModel
-from app.core.llm_factory import get_llm
+from app.core.llm_factory import get_structured_llm
 from app.agents.prompts import QUIZ_SYSTEM_PROMPT
 
 
@@ -32,7 +32,7 @@ class QuizResult(BaseModel):
 
 
 def _make_quiz_chain():
-    return get_llm(temperature=0.3).with_structured_output(QuizOutput)
+    return get_structured_llm(QuizOutput, temperature=0.3)
 
 
 _quiz_chain = _make_quiz_chain()

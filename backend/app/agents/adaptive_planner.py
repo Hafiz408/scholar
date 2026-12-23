@@ -9,13 +9,13 @@ from app.core.database import get_session
 from app.models.db_models import KnowledgeSource, StudySession, StudyGoal
 from app.agents.planner import SessionPlan
 from app.agents.prompts import ADAPTIVE_PLANNER_SYSTEM_PROMPT
-from app.core.llm_factory import get_llm
+from app.core.llm_factory import get_structured_llm
 
 logger = get_logger(__name__)
 
 PASS_THRESHOLD = 0.65  # score < 0.65 triggers follow-up; score == 0.65 does NOT
 
-_adaptive_chain = get_llm(temperature=0).with_structured_output(SessionPlan)
+_adaptive_chain = get_structured_llm(SessionPlan, temperature=0)
 
 
 def _now() -> str:

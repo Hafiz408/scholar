@@ -1,7 +1,7 @@
 import asyncio
 from math import ceil
 from pydantic import BaseModel
-from app.core.llm_factory import get_llm
+from app.core.llm_factory import get_structured_llm
 from app.agents.prompts import PLANNER_SYSTEM_PROMPT
 
 
@@ -19,7 +19,7 @@ class StudyPlanOutput(BaseModel):
 
 
 def _make_planner_chain():
-    return get_llm(temperature=0).with_structured_output(StudyPlanOutput)
+    return get_structured_llm(StudyPlanOutput, temperature=0)
 
 
 _planner_chain = _make_planner_chain()

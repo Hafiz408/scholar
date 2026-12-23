@@ -6,7 +6,7 @@ from typing import Literal
 from sqlalchemy import select
 
 from app.core.database import get_session
-from app.core.llm_factory import get_llm
+from app.core.llm_factory import get_structured_llm
 from app.models.db_models import KnowledgeSource
 
 
@@ -25,7 +25,7 @@ class RouterDecision(BaseModel):
     )
 
 
-_router_chain = get_llm(temperature=0).with_structured_output(RouterDecision)
+_router_chain = get_structured_llm(RouterDecision, temperature=0)
 
 
 async def _get_pageindex_doc_ids(source_ids: list[str]) -> list[str]:

@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     llm_model: str = "gpt-4o-mini"
     llm_api_key: str = ""          # falls back to openai_api_key if empty
     llm_base_url: str = ""         # e.g. http://localhost:11434/v1 for Ollama
+    llm_max_tokens: int = 8192     # reply cap for Anthropic, whose client otherwise defaults to 1024
     llm_timeout_seconds: int = 60  # per-request timeout so a hung provider can't stall a stream forever
 
     # Retrieval strategy — one of: auto, hybrid, pageindex, vector

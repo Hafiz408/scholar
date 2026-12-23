@@ -39,9 +39,9 @@ LLM_PROVIDER=openai
 LLM_MODEL=gpt-4o-mini
 OPENAI_API_KEY=sk-...
 
-# Anthropic Claude   (pip install langchain-anthropic)
+# Anthropic Claude 
 LLM_PROVIDER=anthropic
-LLM_MODEL=claude-3-5-sonnet-20241022
+LLM_MODEL=claude-sonnet-5-6
 LLM_API_KEY=sk-ant-...
 
 # Google Gemini      (pip install langchain-google-genai)
@@ -56,7 +56,7 @@ LLM_MODEL=llama3.2
 LLM_API_KEY=ollama
 ```
 
-> `anthropic` and `google` providers require their optional LangChain packages; the factory raises a clear install hint if they're missing.
+> The `google` provider requires its optional LangChain package; the factory raises a clear install hint if it is missing.
 
 ---
 
