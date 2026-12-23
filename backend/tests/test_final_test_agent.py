@@ -525,3 +525,39 @@ async def test_final_test_reads_each_sessions_planned_pages(monkeypatch, monkeyp
 
     written = [c.args[0][1]["content"].split("Context:\n")[1] for c in monkeypatched_chain.invoke.call_args_list]
     assert sorted(written) == sorted(checked) == sorted([book, "searched DNA"])
+
+
+@pytest.mark.asyncio
+async def test_notes_keep_planned_pages_of_a_book_search_missed(monkeypatch):
+    """The quiz is checked against the planned pages, so the notes must be written from them."""
+    import app.agents.note_generator as notes
+    from app.models.db_models import KnowledgeSource
+
+    _, s1_id, _ = await _seed_goal_and_two_complete_sessions()
+    book_id = str(uuid.uuid4())
+    factory, engine = _make_session_factory()
+    async with factory() as session:
+        session.add(KnowledgeSource(id=book_id, title="ML Lectures"))
+        await session.commit()
+    await engine.dispose()
+
+    async def pages(pages_json):
+        return [{"source_id": book_id, "page_number": 3, "text": "L of item"}]
+
+    async def search(query, source_ids, top_k=3):
+        return MagicMock(chunks=[])
+
+    prompts = []
+
+    class Llm:
+        async def astream(self, messages):
+            prompts.append(messages[1]["content"])
+            yield MagicMock(content="notes")
+
+    monkeypatch.setattr(notes, "session_pages", pages)
+    monkeypatch.setattr(notes, "retrieve", search)
+    monkeypatch.setattr(notes, "get_llm", lambda **_: Llm())
+    async for _ in notes.stream_notes(s1_id, "Trees", [book_id], "beginner", [], "planned"):
+        pass
+
+    assert "ML Lectures" in prompts[0] and "L of item" in prompts[0]

@@ -1,9 +1,9 @@
 import json
 import asyncio
 from app.core.logging import get_logger
-from sqlalchemy import update
+from sqlalchemy import select, update
 from app.core.database import get_session
-from app.models.db_models import StudySession
+from app.models.db_models import KnowledgeSource, StudySession
 from app.core.llm_factory import chunk_text, get_llm
 from app.agents.prompts import NOTE_SYSTEM_PROMPT
 from app.agents.grounded_chat import format_context
@@ -34,13 +34,18 @@ async def stream_notes(
         planned = await session_pages(pages)
         scope = ""
         chunks = (await retrieve(topic, source_ids, top_k=8)).chunks
-        titles = {c.source_id: c.source_title for c in chunks}
-        if planned and all(p["source_id"] in titles for p in planned):
+        if planned:
             # Read the planned pages in full; search alone misses parts of a broad topic.
             seen = {(p["source_id"], p["page_number"]) for p in planned}
+            async with get_session() as session:
+                rows = await session.execute(
+                    select(KnowledgeSource.id, KnowledgeSource.title)
+                    .where(KnowledgeSource.id.in_({p["source_id"] for p in planned}))
+                )
+                titles = dict(rows.all())
             chunks = [
                 RetrievedChunk(
-                    source_id=p["source_id"], source_title=titles[p["source_id"]], content=p["text"],
+                    source_id=p["source_id"], source_title=titles.get(p["source_id"]) or "Untitled", content=p["text"],
                     page_number=p["page_number"], relevance_score=1, retrieval_method="pageindex",
                 )
                 for p in planned

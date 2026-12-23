@@ -118,7 +118,7 @@ async def test_disputed_answers_are_dropped_and_lengths_are_balanced():
     from unittest.mock import MagicMock, patch
 
     from app.agents import quiz_agent
-    from app.agents.quiz_agent import CheckedAnswers, QuizQuestion
+    from app.agents.quiz_agent import CheckedAnswer, CheckedAnswers, QuizQuestion
 
     def question(name, options):
         return QuizQuestion(id="x", question=name, options=options, correct_index=0, explanation="")
@@ -130,7 +130,9 @@ async def test_disputed_answers_are_dropped_and_lengths_are_balanced():
         for block in listing.strip().split("\n\n"):
             right = next(i for i, line in enumerate(block.split("\n")[1:]) if "right" in line)
             answers.append(-1 if "wrong key" in block else right)
-        return CheckedAnswers(answers=answers)
+        return CheckedAnswers(answers=[
+            CheckedAnswer(number=i, quote="", mismatch="", answer=a) for i, a in enumerate(answers, 1)
+        ])
 
     longest = [question(f"longest {n}", ["right and by far the longest", "a", "b", "c"]) for n in range(4)]
     shortest = [question(f"shortest {n}", ["right", "a longer one", "b longer one", "c longer one"])
@@ -182,3 +184,27 @@ async def test_quiz_is_checked_against_the_book_not_only_the_notes(monkeypatch):
 
     assert checked == ["page one\n\npage two", "the notes"]
     assert "the notes" in chain.invoke.call_args_list[0].args[0][1]["content"]
+
+
+@pytest.mark.real_answer_check
+@pytest.mark.asyncio
+async def test_checked_answers_are_matched_by_number_not_position(monkeypatch):
+    """A model may answer out of order or skip one; neither may shift answers onto other questions."""
+    from app.agents import quiz_agent
+    from app.agents.quiz_agent import CheckedAnswer, CheckedAnswers
+
+    def check(messages):
+        listing = messages[1]["content"].split("Questions:")[1].strip().split("\n\n")
+        answers = []
+        for block in listing:
+            head, *options = block.split("\n")
+            number = int(head.split(".")[0])
+            right = next(i for i, line in enumerate(options) if line.endswith("] A"))
+            answers.append(CheckedAnswer(number=number, quote="", mismatch="", answer=right))
+        skipped = next(a for a, block in zip(answers, listing) if "Question 2?" in block)
+        return CheckedAnswers(answers=[a for a in reversed(answers) if a is not skipped])
+
+    monkeypatch.setattr(quiz_agent, "_check_chain", MagicMock(invoke=check))
+    kept = await quiz_agent.pick_questions(_make_questions(3), "text", 3)
+
+    assert sorted(q.question for q in kept) == ["Question 1?", "Question 3?"]

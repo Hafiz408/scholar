@@ -2,7 +2,7 @@ import asyncio
 import random
 import uuid
 from itertools import zip_longest
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from app.core.llm_factory import get_structured_llm
 from app.agents.prompts import ANSWER_CHECK_PROMPT, QUIZ_SYSTEM_PROMPT
 from app.retrieval.outline import session_pages
@@ -53,8 +53,16 @@ def finalize_questions(questions: list) -> list:
     return valid
 
 
+# The model writes the fields in this order, so it quotes the evidence before it decides.
+class CheckedAnswer(BaseModel):
+    number: int = Field(description="The question's number")
+    quote: str = Field(description="The shortest passage or code from the text that settles the question, copied exactly")
+    mismatch: str = Field(description="Compare the best option and the question with the quote, word by word: name anything they add or get wrong, such as 'empty' for something that holds a value. Leave empty if everything matches")
+    answer: int = Field(description="Position (0-3) of the one correct option, or -1")
+
+
 class CheckedAnswers(BaseModel):
-    answers: list[int]
+    answers: list[CheckedAnswer]
 
 
 _check_chain = get_structured_llm(CheckedAnswers)
@@ -80,7 +88,8 @@ async def pick_questions(questions: list, text: str, count: int) -> list:
             {"role": "user", "content": f"Text:\n{text}\n\nQuestions:\n{listing}"},
         ],
     )
-    agreed = [q for q, answer in zip(questions, checked.answers) if answer == q.correct_index]
+    answers = {a.number: a.answer for a in checked.answers}
+    agreed = [q for i, q in enumerate(questions, 1) if answers.get(i) == q.correct_index]
 
     # Take turns between questions whose answer is the shortest, second, third and longest
     # option, so that no length is a better guess than another.
