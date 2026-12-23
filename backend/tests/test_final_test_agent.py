@@ -225,8 +225,8 @@ async def test_generate_test_tags_session_numbers(monkeypatch, mock_retrieve):
 
 
 @pytest.mark.asyncio
-async def test_generate_test_caps_at_15_questions(monkeypatch, mock_retrieve):
-    """TST-01: with 8 sessions returning 2 questions each, result is capped at 15."""
+async def test_every_session_is_tested(monkeypatch, mock_retrieve):
+    """TST-01: a long plan gets one question per session, up to an evenly spread cap."""
     import app.agents.test_agent as ta_mod
     from app.agents.test_agent import TestOutput, TestQuestion, generate_test
 
@@ -263,11 +263,15 @@ async def test_generate_test_caps_at_15_questions(monkeypatch, mock_retrieve):
     mock_chain.invoke = MagicMock(side_effect=mock_invoke)
     monkeypatch.setattr(ta_mod, "_test_chain", mock_chain)
 
-    sessions = [{"session_number": i, "topic": f"Topic {i}"} for i in range(1, 9)]
-    questions = await generate_test(sessions=sessions, source_ids=[])
+    async def tested(total):
+        sessions = [{"session_number": i, "topic": f"Topic {i}"} for i in range(1, total + 1)]
+        questions = await generate_test(sessions=sessions, source_ids=[])
+        return [q.session_number for q in questions]
 
-    assert len(questions) <= ta_mod.MAX_TEST_QUESTIONS
-    assert len(questions) == 15
+    assert await tested(3) == [1, 1, 2, 2, 3, 3]
+    assert await tested(13) == list(range(1, 14))
+    spread = await tested(30)
+    assert len(spread) == ta_mod.MAX_TEST_QUESTIONS and max(spread) > 27
 
 
 # ── TST-03: init_db() creates cumulative_tests table ─────────────────────────

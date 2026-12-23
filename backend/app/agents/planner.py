@@ -5,6 +5,9 @@ from app.core.llm_factory import get_structured_llm
 from app.agents.prompts import PLANNER_SYSTEM_PROMPT
 
 
+MAX_SESSIONS = 30  # longer plans repeat themselves and take too long to generate
+
+
 class SessionPlan(BaseModel):
     session_number: int
     title: str
@@ -34,7 +37,7 @@ async def generate_plan(
     source_titles: list[str],
 ) -> StudyPlanOutput:
     """Generate a sequenced study plan using structured output via asyncio.to_thread."""
-    session_count = ceil(deadline_days / 7 * sessions_per_week)
+    session_count = min(ceil(deadline_days / 7 * sessions_per_week), MAX_SESSIONS)
     messages = [
         {"role": "system", "content": PLANNER_SYSTEM_PROMPT},
         {

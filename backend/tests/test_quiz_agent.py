@@ -95,3 +95,17 @@ async def test_generate_quiz_calls_chain_and_returns_questions():
 
     assert len(result) == 5
     assert all(isinstance(q, QuizQuestion) for q in result)
+
+
+def test_finalize_shuffles_options_but_keeps_the_answer():
+    """Students must not be able to pass by always picking the same position."""
+    from app.agents.quiz_agent import QuizQuestion, finalize_questions
+
+    def question(options):
+        return QuizQuestion(id="q1", question="?", options=options, correct_index=1, explanation="")
+
+    done = finalize_questions([question(["a", "right", "c", "d"]) for _ in range(200)])
+    assert all(q.options[q.correct_index] == "right" for q in done)
+    assert {q.correct_index for q in done} == {0, 1, 2, 3}
+    assert len({q.id for q in done}) == 200
+    assert finalize_questions([question(["a", "a", "b", "c"]), question(["a", "b"])]) == []

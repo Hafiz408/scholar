@@ -246,3 +246,20 @@ async def test_manual_adapt_no_failed_sessions():
     result = await goals_mod.manual_adapt(goal_id)
 
     assert result == {"followup_sessions_added": 0, "followup_sessions": []}
+
+
+@pytest.mark.asyncio
+async def test_failing_again_adds_no_second_followup(monkeypatched_chain):
+    """Repeated failures, including of the follow-up itself, must not keep growing the plan."""
+    from app.agents.adaptive_planner import handle_quiz_failure
+
+    _, session1_id, _ = await _create_test_data()
+    await _set_quiz_score(session1_id, 0.2)
+    first = await handle_quiz_failure(session1_id, missed=["What is X?"])
+    assert first["followup_session_added"]
+    assert "What is X?" in monkeypatched_chain.invoke.call_args[0][0][1]["content"]
+
+    assert not (await handle_quiz_failure(session1_id))["followup_session_added"]
+    followup_id = first["followup_session"]["id"]
+    await _set_quiz_score(followup_id, 0.2)
+    assert not (await handle_quiz_failure(followup_id))["followup_session_added"]

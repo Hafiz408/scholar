@@ -1,8 +1,12 @@
 import asyncio
+import random
 import uuid
 from pydantic import BaseModel
 from app.core.llm_factory import get_structured_llm
 from app.agents.prompts import QUIZ_SYSTEM_PROMPT
+
+
+MAX_NOTES_CHARS = 24_000
 
 
 class QuizQuestion(BaseModel):
@@ -31,6 +35,21 @@ class QuizResult(BaseModel):
     per_question: list[PerQuestionResult]
 
 
+def finalize_questions(questions: list) -> list:
+    """Drop malformed questions, give each a unique id, and shuffle its options.
+
+    Models favour one answer position and reuse ids like "q1", which would let students
+    guess the pattern and make submitted answers collide.
+    """
+    valid = [q for q in questions if len(set(q.options)) == 4 and 0 <= q.correct_index < 4]
+    for q in valid:
+        q.id = str(uuid.uuid4())
+        answer = q.options[q.correct_index]
+        random.shuffle(q.options)
+        q.correct_index = q.options.index(answer)
+    return valid
+
+
 def _make_quiz_chain():
     return get_structured_llm(QuizOutput, temperature=0.3)
 
@@ -51,16 +70,12 @@ async def generate_quiz(
             "role": "user",
             "content": (
                 f"Topic: {topic}\n\n"
-                f"Session notes:\n{notes_markdown[:4000]}"
+                f"Session notes:\n{notes_markdown[:MAX_NOTES_CHARS]}"
             ),
         },
     ]
     result = await asyncio.to_thread(_quiz_chain.invoke, messages)
-    # Always assign a fresh unique id — answers are keyed by question id on submit,
-    # so LLM-reused ids (e.g. "q1"/"q2") would collide and corrupt scoring.
-    for q in result.questions:
-        q.id = str(uuid.uuid4())
-    return result.questions
+    return finalize_questions(result.questions)
 
 
 def evaluate_quiz(

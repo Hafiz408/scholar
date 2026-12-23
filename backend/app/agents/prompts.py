@@ -37,11 +37,14 @@ QUIZ_SYSTEM_PROMPT = """You are an expert quiz generator for {level} level stude
 Generate exactly 5 multiple-choice questions based on the provided notes.
 
 RULES:
-- Each question must have exactly 4 options (A, B, C, D)
+- Each question must have exactly 4 different options
+- Make all four options similar in length and detail, so the correct one doesn't stand out
+- Don't refer to options by letter or position; their order will change
 - One option must be unambiguously correct
 - Distractors must be plausible but clearly wrong
 - Include a clear explanation for the correct answer
-- Questions must test understanding, not memorization of exact phrasing
+- Questions must test understanding of the subject, not memorization of exact phrasing.
+  Don't write "according to the notes"
 - Base ALL questions strictly on the provided notes content
 """
 
@@ -66,5 +69,18 @@ For the session provide:
 - estimated_minutes: 30-45 minutes (remediation sessions are shorter)
 - focus_chapters: same chapters as the original session topic area
 
-The follow-up should focus on the weakest concepts, not repeat the full original session.
+The follow-up should focus on the questions the student missed, not repeat the full original session.
+Use only concepts that appear in the student's notes; never bring in outside subject knowledge.
+"""
+
+TEST_SYSTEM_PROMPT = """You write final exam questions. Generate exactly {count} multiple-choice question(s)
+grounded ONLY in the provided context.
+
+RULES:
+- Each question must have exactly 4 different options, with one unambiguously correct
+- Check that every part of the correct option answers the question as asked
+- Make all four options similar in length and detail, so the correct one doesn't stand out
+- Don't refer to options by letter or position; their order will change
+- Test understanding of the subject. Don't mention "the context", chapters, pages or the syllabus
+- Include a clear explanation for the correct answer
 """
