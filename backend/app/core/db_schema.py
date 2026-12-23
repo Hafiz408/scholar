@@ -17,8 +17,8 @@ CREATE TABLE IF NOT EXISTS knowledge_chunks (
     created_at TIMESTAMP DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_chunks_embedding
-    ON knowledge_chunks USING ivfflat (embedding vector_cosine_ops);
+-- Built on an empty table, so it had no useful clusters; search scans exactly instead.
+DROP INDEX IF EXISTS idx_chunks_embedding;
 
 CREATE INDEX IF NOT EXISTS idx_chunks_source
     ON knowledge_chunks (source_id);

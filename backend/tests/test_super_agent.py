@@ -366,3 +366,28 @@ def test_router_returns_422_on_empty_thread_id():
         )
 
     assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_only_cited_passages_are_shown():
+    """Citations must be the passages the answer used; a refusal shows none."""
+    from app.agents.grounded_chat import stream_grounded_chat
+    from app.models.schemas import RetrievedChunk
+
+    chunks = [
+        RetrievedChunk(source_id="s", source_title="Book", content=f"text {n}", page_number=n,
+                       relevance_score=1, retrieval_method="vector")
+        for n in (1, 2, 3)
+    ]
+
+    async def cited(answer):
+        with patch("app.agents.grounded_chat.retrieve", _make_retrieve_mock(chunks)), \
+             patch("app.agents.grounded_chat.get_llm", return_value=_make_llm_mock((answer,))):
+            events = await collect(
+                stream_grounded_chat("q", "t", ["s"], _make_checkpointer_mock(), top_k=3)
+            )
+        event = next(e for e in events if e.startswith("event: citations"))
+        return [(c["number"], c["page_number"]) for c in json.loads(event.split("data: ")[1])["chunks"]]
+
+    assert await cited("Water moves [1]. Salt stays [3, 1].") == [(1, 1), (3, 3)]
+    assert await cited("I don't have information about that.") == []

@@ -160,6 +160,6 @@ async def retrieve(
 
     return RetrievalResult(
         strategy_used=strategy,
-        chunks=chunks[:top_k],
+        chunks=chunks[: top_k + 8],  # room for whole sections and rare-word matches
         latency_ms=latency_ms,
     )

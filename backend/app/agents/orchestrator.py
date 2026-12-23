@@ -7,6 +7,7 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from sqlalchemy import select
 from app.core.database import get_session
 from app.models.db_models import KnowledgeSource, StudyGoal, StudySession
+from app.retrieval.outline import books_outline
 from app.agents.planner import generate_plan, StudyPlanOutput
 
 
@@ -70,6 +71,7 @@ async def create_goal_with_plan(
         deadline_days=deadline_days,
         sessions_per_week=sessions_per_week,
         source_titles=source_titles,
+        outline=await books_outline(source_ids),
     )
 
     goal_id = str(uuid.uuid4())

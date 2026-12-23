@@ -35,6 +35,7 @@ async def generate_plan(
     deadline_days: int,
     sessions_per_week: int,
     source_titles: list[str],
+    outline: str = "",
 ) -> StudyPlanOutput:
     """Generate a sequenced study plan using structured output via asyncio.to_thread."""
     session_count = min(ceil(deadline_days / 7 * sessions_per_week), MAX_SESSIONS)
@@ -46,9 +47,14 @@ async def generate_plan(
                 f"Goal: {goal_title}\n"
                 f"Topic: {topic}\n"
                 f"Level: {level}\n"
-                f"Total sessions required: {session_count}\n"
-                f"Knowledge sources: {', '.join(source_titles)}"
+                f"Requested sessions: {session_count}\n"
+                f"Knowledge sources: {', '.join(source_titles)}\n\n"
+                f"What the books contain:\n{outline}"
             ),
         },
     ]
-    return await asyncio.to_thread(_planner_chain.invoke, messages)
+    plan = await asyncio.to_thread(_planner_chain.invoke, messages)
+    plan.sessions = plan.sessions[:session_count]
+    for number, session in enumerate(plan.sessions, 1):
+        session.session_number = number  # the UI unlocks sessions in this order
+    return plan

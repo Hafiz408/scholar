@@ -77,7 +77,7 @@ async def test_vector_search_respects_top_k():
     """top_k value must be forwarded to the sync search function."""
     captured_top_k = []
 
-    def capture_sync(embedding, source_ids, top_k):
+    def capture_sync(query, embedding, source_ids, top_k):
         captured_top_k.append(top_k)
         return []
 

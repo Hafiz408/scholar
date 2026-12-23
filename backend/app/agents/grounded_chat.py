@@ -1,6 +1,7 @@
 """Grounded, persistent chat shared by the session chat and the Super Agent."""
 import asyncio
 import json
+import re
 import time
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
@@ -14,6 +15,7 @@ logger = get_logger(__name__)
 
 # ponytail: fixed window, summarise older turns if long threads lose important context
 MAX_HISTORY_MESSAGES = 20
+CITATION = re.compile(r"\s?\[(\d+(?:\s*,\s*\d+)*)\]")
 
 
 def sse(event: str, **data) -> str:
@@ -23,7 +25,7 @@ def sse(event: str, **data) -> str:
 def format_context(chunks) -> str:
     """Format retrieved chunks into a numbered context block."""
     return "\n\n".join(
-        f"[{i}] (Source: {c.source_title}, p.{c.page_number or '?'})\n{c.content}"
+        f"[{i}] (Source: {c.source_title}{f', p.{c.page_number}' if c.page_number else ''})\n{c.content}"
         for i, c in enumerate(chunks, 1)
     )
 
@@ -88,7 +90,8 @@ async def stream_grounded_chat(
                 "content": CHAT_SYSTEM_PROMPT.format(context=format_context(retrieval.chunks)),
             },
             *(
-                {"role": m["role"], "content": m["content"]}
+                # Old citation numbers would point at this turn's passages, so drop them.
+                {"role": m["role"], "content": CITATION.sub("", m["content"]) or "…"}
                 for m in messages[-MAX_HISTORY_MESSAGES:]
             ),
         ]
@@ -98,17 +101,21 @@ async def stream_grounded_chat(
                 answer += token
                 yield sse("token", content=token)
 
+        # Show only the passages the answer relied on.
+        cited = {int(n) for group in CITATION.findall(answer) for n in re.findall(r"\d+", group)}
         citations = [
             {
+                "number": i,
                 "source_id": c.source_id,
                 "source_title": c.source_title,
-                "content": c.content[:200],
+                "content": c.content[:400] + ("…" if len(c.content) > 400 else ""),
                 "page_number": c.page_number,
                 "section_title": c.section_title,
                 "relevance_score": c.relevance_score,
                 "retrieval_method": c.retrieval_method,
             }
-            for c in retrieval.chunks
+            for i, c in enumerate(retrieval.chunks, 1)
+            if i in cited
         ]
         await save_messages(
             checkpointer,

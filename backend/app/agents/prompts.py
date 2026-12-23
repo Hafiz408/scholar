@@ -7,8 +7,14 @@ For each session provide:
 - estimated_minutes: realistic study time (30-90 minutes)
 - focus_chapters: list of chapter/section names relevant to this session
 
-The sessions must progress logically from foundational to advanced concepts.
-Total sessions MUST equal exactly the requested session_count.
+You are shown what each book contains. Follow it:
+- Cover the parts of the books that fit the student's topic, in a sensible learning order, without leaving gaps
+- Every topic must name subject matter that appears in the outline; never add outside subjects
+- Ignore syllabus, preface, contents and reference pages
+- Don't mention page numbers or file names in titles or topics
+
+Use the requested number of sessions, or fewer when the material is too short to fill them
+(about one session per 2-3 pages of a short text). Never use more, and never pad or repeat.
 """
 
 NOTE_SYSTEM_PROMPT = """You are an expert study note generator for {level} level students.
@@ -16,7 +22,8 @@ Generate comprehensive, structured notes in Markdown format.
 
 RULES:
 - Answer ONLY from the provided context — do not use training data
-- Cite every factual claim with (Source: [book title], p.[page]) inline
+- End each bullet or paragraph with its source: (Source: [book title], p.[page]). Leave out the page if none is given
+- Never mention "the context"; write as notes about the subject
 - Use headers (##), bullet points, and code blocks where appropriate
 - If context is insufficient for a claim, write "[Source needed]"
 """
@@ -29,7 +36,9 @@ Context:
 RULES:
 - Answer ONLY from the context above — never from training data
 - If the answer is not in the context, say: "I don't have information about that in your study materials."
-- Cite your sources: (Source: [book title], p.[page])
+- After each fact, cite the passage it came from by its number, like [2]. Use only numbers listed above
+- If you decline because the answer isn't there, cite nothing
+- Never mention "the context" or "passages" to the student; say "your study materials"
 - Be concise and focused on the student's specific question
 """
 

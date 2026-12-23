@@ -8,6 +8,7 @@ RetrievedChunk objects.
 All failures return [] — never raise — so the hybrid retriever falls back
 to vector-only without disruption.
 """
+import asyncio
 import json
 from app.core.logging import get_logger
 import re
@@ -16,10 +17,13 @@ from typing import Optional
 
 from app.agents.prompts import PAGEINDEX_TREE_SEARCH_PROMPT
 from app.config import settings
+from app.ingestion.pdf_extractor import extract_pdf
 from app.core.llm_factory import chunk_text, get_llm
 from app.models.schemas import RetrievedChunk
 
 logger = get_logger(__name__)
+
+MAX_SECTION_PAGES = 6
 
 def _tree_path(doc_id: str) -> Path:
     return Path(settings.upload_dir) / f"{doc_id}_tree.json"
@@ -32,6 +36,34 @@ def _load_tree(doc_id: str) -> Optional[dict]:
         logger.warning("PageIndex: tree file not found for doc_id=%s", doc_id)
         return None
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def load_sections(doc_id: Optional[str]) -> list[dict]:
+    """Every section of a book in reading order, or [] if it has no outline."""
+    tree = _load_tree(doc_id) if doc_id else None
+
+    def walk(nodes):
+        for node in nodes:
+            yield {**node, "summary": node.get("summary") or node.get("prefix_summary") or ""}
+            yield from walk(node.get("nodes") or [])
+
+    return list(walk((tree or {}).get("structure") or []))
+
+
+def _section_passages(node: dict, doc_id: str) -> list[tuple[int, str]]:
+    """(page, text) for a section's opening pages, so an answer can cite the exact page."""
+    start, end = node.get("start_index") or 1, node.get("end_index") or 1
+    summary = node.get("summary") or node.get("prefix_summary") or ""
+    passages = []
+    if end - start >= MAX_SECTION_PAGES and summary:
+        passages.append((start, f"Summary of '{node.get('title')}' (p.{start}-{end}): {summary}"))
+    pdf = Path(settings.upload_dir) / f"{doc_id}.pdf"
+    if pdf.exists():
+        pages, _ = extract_pdf(str(pdf), start, min(end, start + MAX_SECTION_PAGES - 1))
+        passages += [(p["page_number"], p["text"]) for p in pages]
+    elif text := node.get("text"):
+        passages.append((start, text))
+    return passages
 
 
 def _flatten_skeleton(nodes: list, depth: int = 0) -> str:
@@ -131,27 +163,25 @@ async def fetch_pageindex_chunks(
         target_ids = set(node_ids)
         matched = _collect_nodes_by_ids(nodes, target_ids)
 
-        chunks = []
-        for node in matched:
-            text = node.get("text") or node.get("summary") or ""
-            if not text:
-                continue
-            rank = id_rank.get(node.get("node_id", ""), len(matched))
-            chunks.append(
-                RetrievedChunk(
-                    source_id=source_id,
-                    source_title=source_title,
-                    content=text,
-                    page_number=node.get("start_index"),
-                    section_title=node.get("title"),
-                    relevance_score=1.0 / (1 + rank),
-                    retrieval_method="pageindex",
+        matched.sort(key=lambda n: id_rank.get(n.get("node_id", ""), len(node_ids)))
+        chunks, seen = [], set()
+        for rank, node in enumerate(matched[:top_k]):
+            for page, text in await asyncio.to_thread(_section_passages, node, doc_id):
+                if (page, text) in seen:  # neighbouring sections share pages
+                    continue
+                seen.add((page, text))
+                chunks.append(
+                    RetrievedChunk(
+                        source_id=source_id,
+                        source_title=source_title,
+                        content=text,
+                        page_number=page,
+                        section_title=node.get("title"),
+                        relevance_score=1.0 / (1 + rank),
+                        retrieval_method="pageindex",
+                    )
                 )
-            )
-
-        # Sort by relevance (higher score = lower rank index).
-        chunks.sort(key=lambda c: c.relevance_score, reverse=True)
-        return chunks[:top_k]
+        return chunks
 
     except Exception as exc:
         logger.error("PageIndex retrieval failed (doc_id=%s): %s", doc_id, exc)
