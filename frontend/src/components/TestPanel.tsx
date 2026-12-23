@@ -63,7 +63,8 @@ export default function TestPanel({ goalId, goalComplete, sessions, onCompleted 
     })
 
   const unanswered = questions.length - Object.keys(answers).length
-  const review = sessions.filter((s) => result?.weak_session_numbers.includes(s.session_number))
+  // Practice sessions share a planned session's number, and the test doesn't cover them.
+  const review = sessions.filter((s) => !s.followup_for && result?.weak_session_numbers.includes(s.session_number))
 
   return (
     <Card className="space-y-5">

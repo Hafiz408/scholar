@@ -159,7 +159,6 @@ async def handle_quiz_failure(session_id: str, missed: list[str] | None = None) 
         notes=row["notes_markdown"] or "",
     )
 
-    # Insert follow-up session atomically (UPDATE + INSERT in one commit)
     async with get_session() as session:
         followup = await insert_followup_session(
             session, row["goal_id"], row["session_number"], session_plan, session_id
