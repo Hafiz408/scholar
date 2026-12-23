@@ -11,7 +11,7 @@ _pdfium_lock = threading.Lock()  # PDFium is not thread-safe
 _LIGATURES = {"\x0b": "ff", "\x0c": "fi", "\r": "fl", "\x0e": "ffi", "\x0f": "ffl"}
 
 
-DOT, ARROW = "\x00", "\x01"  # placeholders for misread symbols
+DOT, ARROW = "\ue000", "\ue001"  # private-use placeholders for misread symbols
 
 
 def _clean(text: str) -> str:
@@ -34,7 +34,7 @@ def _page_text(page) -> str:
     textpage = page.get_textpage()
     text = textpage.get_text_range()
     codes = [pdfium_c.FPDFText_GetUnicode(textpage.raw, i) for i in range(textpage.count_chars())]
-    for char, drawn, low, high in ((":", DOT, 0.5, 2), ("!", ARROW, 1.2, 3)):
+    for char, drawn, low, high in ((":", DOT, 0.7, 1.5), ("!", ARROW, 1.2, 3)):
         shapes = []
         for i in (i for i, code in enumerate(codes) if code == ord(char)):
             left, bottom, right, top = textpage.get_charbox(i)

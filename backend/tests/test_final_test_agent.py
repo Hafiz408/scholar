@@ -582,3 +582,24 @@ async def test_a_session_whose_questions_are_all_rejected_is_tried_again(monkeyp
     monkeypatch.setattr(ta_mod, "pick_questions", pick)
     result = await ta_mod._session_questions({"session_number": 4, "topic": "t", "pages": "[]"}, 1, [], [])
     assert [q.session_number for q in result] == [4]
+
+
+async def test_a_failed_retry_keeps_the_first_questions(monkeypatch, monkeypatched_chain):
+    import app.agents.test_agent as ta_mod
+
+    question = ta_mod.TestQuestion(
+        id="q", session_number=1, question="?", options=["a", "b", "c", "d"], correct_index=0, explanation=""
+    )
+
+    async def pages(_):
+        return [{"source_id": "s", "page_number": 1, "text": "book"}]
+
+    async def pick(*_, tries=[]):
+        tries.append(1)
+        if len(tries) > 1:
+            raise RuntimeError("model unavailable")
+        return [question]
+
+    monkeypatch.setattr(ta_mod, "session_pages", pages)
+    monkeypatch.setattr(ta_mod, "pick_questions", pick)
+    assert len(await ta_mod._session_questions({"session_number": 4, "topic": "t"}, 2, [], [])) == 1

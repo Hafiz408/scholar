@@ -35,7 +35,8 @@ _test_chain = get_structured_llm(TestOutput, temperature=0.3)
 async def _session_questions(
     session: dict, count: int, source_ids: list[str], other_topics: list[str]
 ) -> list[TestQuestion]:
-    """Generate questions for one session; an empty list if its generation fails."""
+    """Generate questions for one session; fewer, or none, if generation fails."""
+    questions: list[TestQuestion] = []
     try:
         context = "\n\n".join(p["text"] for p in await session_pages(session.get("pages")))
         if not context:
@@ -48,7 +49,6 @@ async def _session_questions(
                 "content": f"Session topic: {session['topic']}\n\n{covered_elsewhere(other_topics)}Context:\n{context}",
             },
         ]
-        questions: list[TestQuestion] = []
         for _ in range(2):  # the answer check can reject most of a batch, so try once more
             result = await asyncio.to_thread(_test_chain.invoke, messages)
             batch = await pick_questions(result.questions, context, count)
@@ -56,8 +56,8 @@ async def _session_questions(
             if len(questions) == count:
                 break
     except Exception:
+        # Keep what an earlier try produced.
         logger.exception("Test questions failed for session %d", session["session_number"])
-        return []
     for q in questions:
         q.session_number = session["session_number"]
     return questions
