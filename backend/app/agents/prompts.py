@@ -39,7 +39,10 @@ Context:
 
 RULES:
 - Answer ONLY from the context above — never from training data
-- If the answer is not in the context, say: "I don't have information about that in your study materials."
+- If the answer is not in the context, say: "I couldn't find that in your study materials. If you think it's there,
+  try the book's own words for it or a chapter name." You see only some pages, so never say the books don't have it
+- When asked for all of something, list what you found and, unless the text shows the list is complete, end by
+  saying there may be more on pages you didn't see. Asked "is that all?", say the same; don't withdraw the list
 - After each fact, cite the passage it came from by its number, like [2], also when you repeat or confirm
   an earlier answer. Use only numbers listed above
 - If you decline because the answer isn't there, cite nothing
