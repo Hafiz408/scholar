@@ -1,11 +1,12 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import Link from 'next/link'
 import QuestionList from '@/components/QuestionList'
 import QuestionReview from '@/components/QuestionReview'
 import { Button, Card } from '@/components/ui'
 import { errorMessage, generateFinalTest, submitFinalTest } from '@/lib/api'
+import { useProgress } from '@/lib/progress'
 import type { StudySession, TestQuestion, TestResult } from '@/types'
 
 const CONFETTI_COLORS = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#3b82f6', '#a855f7', '#ec4899']
@@ -17,40 +18,13 @@ interface TestPanelProps {
   onCompleted: () => void
 }
 
-interface SavedTest {
-  questions: TestQuestion[]
-  answers: Record<number, number>
-  result: TestResult | null
-}
-
-const storageKey = (goalId: string) => `final-test:${goalId}`
-
-/** The test and its feedback, kept through a reload of this tab. */
-function loadSaved(goalId: string): SavedTest | null {
-  try {
-    return JSON.parse(sessionStorage.getItem(storageKey(goalId)) ?? 'null')
-  } catch {
-    return null
-  }
-}
-
 export default function TestPanel({ goalId, goalComplete, sessions, onCompleted }: TestPanelProps) {
   const [busy, setBusy] = useState(false)
-  const [saved] = useState(() => loadSaved(goalId))
-  const [questions, setQuestions] = useState<TestQuestion[]>(saved?.questions ?? [])
-  const [answers, setAnswers] = useState<Record<number, number>>(saved?.answers ?? {})
-  const [result, setResult] = useState<TestResult | null>(saved?.result ?? null)
+  const { questions, answers, result, begin, answer, finish } = useProgress<TestQuestion, TestResult>(
+    `final-test:${goalId}`
+  )
   const [error, setError] = useState<string | null>(null)
   const topRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!questions.length) return
-    try {
-      sessionStorage.setItem(storageKey(goalId), JSON.stringify({ questions, answers, result }))
-    } catch {
-      // Storage is blocked: the test still works, it just isn't kept.
-    }
-  }, [goalId, questions, answers, result])
 
   // The pressed button disappears at each step, so move focus and view to the new content.
   const showTop = () =>
@@ -73,16 +47,13 @@ export default function TestPanel({ goalId, goalComplete, sessions, onCompleted 
 
   const start = () =>
     run(async () => {
-      const fresh = await generateFinalTest(goalId)
-      setQuestions(fresh)
-      setAnswers({})
-      setResult(null)
+      begin(await generateFinalTest(goalId))
       showTop()
     })
 
   const submit = () =>
     run(async () => {
-      setResult(
+      finish(
         await submitFinalTest(goalId, Object.fromEntries(questions.map((q, i) => [q.id, answers[i]])))
       )
       showTop()
@@ -120,7 +91,7 @@ export default function TestPanel({ goalId, goalComplete, sessions, onCompleted 
             name="t"
             questions={questions}
             answers={answers}
-            onAnswer={(i, option) => setAnswers((prev) => ({ ...prev, [i]: option }))}
+            onAnswer={answer}
           />
           <Button onClick={submit} disabled={unanswered > 0 || busy}>
             {busy ? 'Marking…' : unanswered ? `${unanswered} left to answer` : 'Submit test'}

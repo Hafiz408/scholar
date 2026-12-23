@@ -7,6 +7,7 @@ import QuestionReview from '@/components/QuestionReview'
 import { Button } from '@/components/ui'
 import { focusSoon } from '@/lib/focus'
 import { errorMessage, generateQuiz, submitQuiz } from '@/lib/api'
+import { useProgress } from '@/lib/progress'
 import type { QuizQuestion, QuizResult, StudySession } from '@/types'
 
 interface QuizPanelProps {
@@ -27,9 +28,9 @@ export default function QuizPanel({
 }: QuizPanelProps) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
-  const [questions, setQuestions] = useState<QuizQuestion[]>([])
-  const [answers, setAnswers] = useState<Record<number, number>>({})
-  const [result, setResult] = useState<QuizResult | null>(null)
+  const { questions, answers, result, begin, answer, finish } = useProgress<QuizQuestion, QuizResult>(
+    `quiz:${sessionId}`
+  )
   const [error, setError] = useState<string | null>(null)
   const topRef = useRef<HTMLDivElement>(null)
 
@@ -55,10 +56,7 @@ export default function QuizPanel({
 
   const start = () =>
     run(async () => {
-      const fresh = await generateQuiz(sessionId)
-      setQuestions(fresh)
-      setAnswers({})
-      setResult(null)
+      begin(await generateQuiz(sessionId))
       showTop()
     })
 
@@ -67,7 +65,7 @@ export default function QuizPanel({
       const quizResult = await submitQuiz(sessionId, {
         answers: Object.fromEntries(questions.map((q, i) => [q.id, answers[i]])),
       })
-      setResult(quizResult)
+      finish(quizResult)
       showTop()
       onCompleted?.()
       if (quizResult.followup_session_added) onFollowupAdded?.(quizResult.followup_session ?? null)
@@ -100,7 +98,7 @@ export default function QuizPanel({
             name="q"
             questions={questions}
             answers={answers}
-            onAnswer={(i, option) => setAnswers((prev) => ({ ...prev, [i]: option }))}
+            onAnswer={answer}
           />
           <Button id="quiz-action" onClick={submit} disabled={unanswered > 0 || busy} className="w-full">
             {busy ? 'Marking…' : unanswered ? `${unanswered} left to answer` : 'Submit quiz'}
