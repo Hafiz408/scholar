@@ -74,6 +74,24 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# "backend" is the Docker service name; "testserver" is what the test client sends.
+LOCAL_HOST = r"(localhost|127\.0\.0\.1|\[::1\]|backend|testserver)(:\d+)?"
+
+
+@app.middleware("http")
+async def reject_foreign_hosts(request: Request, call_next):
+    """Refuse a website whose own domain was pointed at this machine to read the student's data.
+
+    The frontend's proxy passes on the name the browser used in X-Forwarded-Host.
+    """
+    hosts = [request.headers.get("host", ""), *request.headers.getlist("x-forwarded-host")]
+    if not all(re.fullmatch(LOCAL_HOST, host) for host in hosts):
+        return JSONResponse(
+            status_code=403, content={"error": {"status": 403, "detail": "Unknown host refused"}}
+        )
+    return await call_next(request)
+
+
 @app.middleware("http")
 async def reject_cross_site_writes(request: Request, call_next):
     """Stop other websites from posting to this login-free app through the user's browser."""
@@ -208,6 +226,7 @@ def health_check():
                 text("SELECT extname FROM pg_extension WHERE extname = 'vector'")
             ).fetchone()
         pgvector_status = "active" if row else "missing"
-    except Exception as e:
-        return {"status": "error", "detail": str(e)}
+    except Exception:
+        logger.exception("Health check failed")
+        return {"status": "error", "detail": "The database can't be reached"}
     return {"status": "ok", "pgvector": pgvector_status}

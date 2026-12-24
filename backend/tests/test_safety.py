@@ -56,3 +56,13 @@ def test_compressed_pages_are_refused_before_unpacking(monkeypatch):
     )
     with pytest.raises(IngestionError, match="compressed"):
         asyncio.run(url_extractor._fetch_public("https://example.com"))
+
+
+@pytest.mark.parametrize("headers, status", [
+    ({"host": "localhost:8000"}, 200),
+    ({"host": "backend:8000", "x-forwarded-host": "localhost:3000"}, 200),
+    ({"host": "evil.example"}, 403),
+    ({"host": "backend:8000", "x-forwarded-host": "evil.example"}, 403),
+])
+def test_only_local_host_names_are_answered(headers, status):
+    assert TestClient(app).get("/openapi.json", headers=headers).status_code == status

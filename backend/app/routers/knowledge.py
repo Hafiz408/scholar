@@ -46,15 +46,14 @@ async def upload_knowledge(
     save_path: Optional[str] = None
 
     if file is not None:
+        if (file.size or 0) > settings.max_upload_size_mb * 1024 * 1024:
+            raise HTTPException(
+                status_code=413,
+                detail=f"That file is too large. The limit is {settings.max_upload_size_mb} MB.",
+            )
         # Read all bytes before any background work — UploadFile stream must not be passed
         # to a background task (stream is closed by the time the task runs).
         content = await file.read()
-        size_mb = len(content) / (1024 * 1024)
-        if size_mb > settings.max_upload_size_mb:
-            raise HTTPException(
-                status_code=413,
-                detail=f"File size {size_mb:.1f} MB exceeds limit of {settings.max_upload_size_mb} MB",
-            )
         if b"%PDF-" not in content[:1024]:
             raise HTTPException(status_code=415, detail="That file is not a PDF.")
         os.makedirs(settings.upload_dir, exist_ok=True)
@@ -131,7 +130,6 @@ async def list_knowledge_sources():
                     id=row["id"],
                     title=row["title"],
                     source_type=row["source_type"],
-                    file_path=row["file_path"],
                     url=row["url"],
                     page_count=row["page_count"] or 0,
                     pageindex_doc_id=row["pageindex_doc_id"],

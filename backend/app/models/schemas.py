@@ -8,7 +8,6 @@ class KnowledgeSource(BaseModel):
     id: str
     title: str
     source_type: Literal["pdf", "url"]
-    file_path: Optional[str] = None
     url: Optional[str] = None
     page_count: int
     pageindex_doc_id: Optional[str] = None  # None = vector-only fallback

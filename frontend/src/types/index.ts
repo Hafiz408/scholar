@@ -10,7 +10,6 @@ export interface KnowledgeSource {
   id: string;
   title: string;
   source_type: SourceType;
-  file_path?: string;
   url?: string;
   page_count: number;
   pageindex_doc_id?: string;
