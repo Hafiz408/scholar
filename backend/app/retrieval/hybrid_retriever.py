@@ -1,13 +1,13 @@
 """Hybrid retriever — merge PageIndex and vector results with weighted fusion.
 
 Implements RETR-05:
-- merge_results: 0.6/0.4 weighted fusion with SHA-256 content hash deduplication.
+- merge_results: takes turns between ranked lists, without repeats.
 - retrieve: single public orchestrator that dispatches to the correct retriever
   based on classify_query output, running both concurrently in hybrid mode.
 """
 import asyncio
-import hashlib
 import time
+from itertools import zip_longest
 from app.core.logging import get_logger
 
 from sqlalchemy import select
@@ -23,55 +23,12 @@ from app.retrieval.vector_retriever import vector_search
 logger = get_logger(__name__)
 
 
-def merge_results(
-    pageindex_chunks: list[RetrievedChunk],
-    vector_chunks: list[RetrievedChunk],
-    pi_weight: float = 0.6,
-    vec_weight: float = 0.4,
-) -> list[RetrievedChunk]:
-    """Merge PageIndex and vector chunks with weighted fusion and content deduplication.
-
-    Deduplicates by SHA-256 hash of chunk content. When the same content appears
-    in both lists, the scores are combined (pi_weight * pi_score + vec_weight * vec_score).
-    Input chunk objects are never mutated — model_copy() is used for all output chunks.
-
-    Args:
-        pageindex_chunks: Chunks from the PageIndex retriever.
-        vector_chunks: Chunks from the vector retriever.
-        pi_weight: Weight applied to PageIndex scores (default 0.6).
-        vec_weight: Weight applied to vector scores (default 0.4).
-
-    Returns:
-        Merged, deduplicated list of RetrievedChunk sorted by combined score descending.
-    """
-    if not pageindex_chunks and not vector_chunks:
-        return []
-
-    # keyed by sha256(content) → (chunk, combined_score)
-    scored: dict[str, tuple[RetrievedChunk, float]] = {}
-
-    # PageIndex pass
-    for chunk in pageindex_chunks:
-        key = hashlib.sha256(chunk.content.encode()).hexdigest()
-        scored[key] = (chunk, chunk.relevance_score * pi_weight)
-
-    # Vector pass — merge duplicates, insert new
-    for chunk in vector_chunks:
-        key = hashlib.sha256(chunk.content.encode()).hexdigest()
-        if key in scored:
-            existing_chunk, existing_score = scored[key]
-            scored[key] = (existing_chunk, existing_score + chunk.relevance_score * vec_weight)
-        else:
-            scored[key] = (chunk, chunk.relevance_score * vec_weight)
-
-    # Sort by combined score descending
-    sorted_entries = sorted(scored.values(), key=lambda t: t[1], reverse=True)
-
-    # Build result list without mutating input objects
-    return [
-        chunk.model_copy(update={"relevance_score": score})
-        for chunk, score in sorted_entries
-    ]
+def merge_results(*ranked: list[RetrievedChunk]) -> list[RetrievedChunk]:
+    """Take turns between ranked lists, dropping repeats, so that none crowds out another."""
+    merged: dict[tuple, RetrievedChunk] = {}
+    for c in (c for turn in zip_longest(*ranked) for c in turn if c):
+        merged.setdefault((c.source_id, c.content), c)
+    return list(merged.values())
 
 
 async def _get_sources_with_pageindex(
@@ -151,9 +108,9 @@ async def retrieve(
             searches.append(vector_search(query, source_ids, top_k, keywords))
         results = await asyncio.gather(*searches)
         if strategy == "hybrid":
-            chunks = merge_results([c for r in results[:-1] for c in r], results[-1])
+            chunks = merge_results(merge_results(*results[:-1]), results[-1])
         else:
-            chunks = [c for r in results for c in r]
+            chunks = merge_results(*results)
 
     if not chunks:
         # Also the fallback when section navigation finds nothing.

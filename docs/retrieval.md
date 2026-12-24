@@ -67,13 +67,7 @@ A lightweight classifier picks the strategy per query. One structured-output cal
 
 ## Hybrid Merge
 
-For `hybrid`, both retrievers run **concurrently**, then results are merged by weighted score and de-duplicated by a content hash:
-
-```
-combined_score = 0.6 × pageindex_score + 0.4 × vector_score
-```
-
-The 0.6/0.4 weighting favors PageIndex's structural coherence while letting vector hits surface precise facts the section-level retrieval might dilute.
+For `hybrid`, both retrievers run **concurrently**. Results are then taken in turns, first from section search (itself taking turns between books), then from vector and word search, without repeats. No single book or long section can crowd out an exact word match.
 
 ### Always applied
 

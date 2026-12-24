@@ -73,13 +73,14 @@ def extract_pdf(file_path: str, first: int = 1, last: int | None = None) -> tupl
             total = len(pdf)
             end = min(last or total, total)
             # One extra page each side, to recognise printed page numbers.
-            texts = {
-                n: _page_text(pdf[n - 1])
-                for n in range(max(1, first - 1), min(end + 1, total) + 1)
-            }
+            texts = {}
+            for n in range(max(1, first - 1), min(end + 1, total) + 1):
+                try:
+                    texts[n] = _page_text(pdf[n - 1])
+                except pdfium.PdfiumError:
+                    texts[n] = ""  # one damaged page shouldn't cost the whole book
             numbers = {n: _last_number(t) for n, t in texts.items()}
             for number in range(first, end + 1):
-                page = pdf[number - 1]
                 text = texts[number]
                 printed = numbers[number]
                 # A footer counts up with the pages; a number that doesn't is data. Citing the
@@ -92,7 +93,7 @@ def extract_pdf(file_path: str, first: int = 1, last: int | None = None) -> tupl
                     pages.append({
                         "page_number": number,
                         "text": text,
-                        "has_images": any(page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_IMAGE], max_depth=3)),
+                        "has_images": any(pdf[number - 1].get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_IMAGE], max_depth=3)),
                     })
         finally:
             pdf.close()

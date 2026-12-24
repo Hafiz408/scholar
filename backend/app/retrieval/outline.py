@@ -7,9 +7,12 @@ from sqlalchemy import select
 
 from app.config import settings
 from app.core.database import get_session
+from app.core.logging import get_logger
 from app.ingestion.pdf_extractor import extract_pdf
 from app.models.db_models import KnowledgeChunk, KnowledgeSource
 from app.retrieval.pageindex_retriever import load_sections
+
+logger = get_logger(__name__)
 
 MAX_OUTLINE_CHARS = 24_000
 MAX_SAMPLES = 80
@@ -56,7 +59,11 @@ async def session_pages(pages_json: str | None) -> list[dict]:
         pdf = Path(settings.upload_dir) / f"{part['source_id']}.pdf"
         if not pdf.exists():
             continue
-        pages, _ = await asyncio.to_thread(extract_pdf, str(pdf), max(1, part["start"]), part["end"])
+        try:
+            pages, _ = await asyncio.to_thread(extract_pdf, str(pdf), max(1, part["start"]), part["end"])
+        except Exception:
+            logger.exception("Could not read pages of %s", part["source_id"])
+            continue  # callers fall back to the stored passages
         for page in pages:
             size += len(page["text"])
             if size > MAX_SESSION_CHARS:

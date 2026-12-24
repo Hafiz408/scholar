@@ -7,7 +7,6 @@ Returns a list of RetrievedChunk sorted by similarity (highest first).
 Returns [] on empty source_ids or any failure.
 """
 import asyncio
-from app.core.logging import get_logger
 
 import numpy as np
 import psycopg2
@@ -16,8 +15,6 @@ from openai import OpenAI
 
 from app.config import settings
 from app.models.schemas import RetrievedChunk
-
-logger = get_logger(__name__)
 
 # The closest passages overall, plus the best two of each book so that a question spanning
 # several books isn't answered from only one.
@@ -99,7 +96,10 @@ def _vector_search_sync(keywords: str, query_embedding: list, source_ids: list, 
     finally:
         conn.close()
     # Keep the first of any passage found both ways.
-    return list({(r[0], r[3], r[2]): r for r in reversed(rows)}.values())[::-1]
+    first: dict[tuple, tuple] = {}
+    for r in rows:
+        first.setdefault((r[0], r[3], r[2]), r)
+    return list(first.values())
 
 
 async def vector_search(
@@ -122,27 +122,24 @@ async def vector_search(
 
     Returns:
         List of RetrievedChunk sorted by cosine similarity (highest first).
-        Returns [] if source_ids is empty or on any error.
+        Returns [] if source_ids is empty. Errors are raised: an outage must not look like
+        "nothing found".
     """
     if not source_ids:
         return []
 
-    try:
-        query_embedding = await asyncio.to_thread(embed_query, query)
-        rows = await asyncio.to_thread(
-            _vector_search_sync, keywords or query, query_embedding, source_ids, top_k
+    query_embedding = await asyncio.to_thread(embed_query, query)
+    rows = await asyncio.to_thread(
+        _vector_search_sync, keywords or query, query_embedding, source_ids, top_k
+    )
+    return [
+        RetrievedChunk(
+            source_id=row[0],
+            source_title=row[1],
+            content=row[2],
+            page_number=row[3],
+            relevance_score=float(row[4]),
+            retrieval_method="vector",
         )
-        return [
-            RetrievedChunk(
-                source_id=row[0],
-                source_title=row[1],
-                content=row[2],
-                page_number=row[3],
-                relevance_score=float(row[4]),
-                retrieval_method="vector",
-            )
-            for row in rows
-        ]
-    except Exception:
-        logger.exception("vector_search failed for source_ids=%s", source_ids)
-        return []
+        for row in rows
+    ]

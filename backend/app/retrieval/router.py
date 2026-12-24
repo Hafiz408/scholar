@@ -27,7 +27,7 @@ class RouterDecision(BaseModel):
         )
     )
     key_terms: list[str] = Field(
-        default=[],
+        default_factory=list,  # OpenAI's strict schemas may refuse a "default"
         description=(
             "The words to look up in the book's index to answer this: names, technical terms, "
             "identifiers and code, spelled exactly as in the query. Leave out request words such "

@@ -15,42 +15,14 @@ def make_chunk(content, score, method):
     )
 
 
-class TestMergeResults:
-    def test_empty_both_lists_returns_empty(self):
-        assert merge_results([], []) == []
+def test_ranked_lists_take_turns_without_repeats():
+    """A long section or a single book must not crowd out an exact word match."""
+    def chunks(*names):
+        return [make_chunk(n, 1.0, "vector") for n in names]
 
-    def test_only_pageindex_chunks(self):
-        chunks = [make_chunk("alpha", 0.9, "pageindex"), make_chunk("beta", 0.5, "pageindex")]
-        result = merge_results(chunks, [])
-        assert len(result) == 2
-        assert result[0].relevance_score == pytest.approx(0.9 * 0.6)
-
-    def test_only_vector_chunks(self):
-        chunks = [make_chunk("gamma", 0.8, "vector")]
-        result = merge_results([], chunks)
-        assert result[0].relevance_score == pytest.approx(0.8 * 0.4)
-
-    def test_dedup_by_content_hash(self):
-        pi_chunk = make_chunk("shared content", 1.0, "pageindex")
-        vec_chunk = make_chunk("shared content", 0.9, "vector")
-        unique = make_chunk("unique content", 0.5, "vector")
-        result = merge_results([pi_chunk], [vec_chunk, unique])
-        assert len(result) == 2  # dedup collapses shared content to one entry
-        # Merged score: 1.0*0.6 + 0.9*0.4 = 0.96
-        merged = next(r for r in result if r.content == "shared content")
-        assert merged.relevance_score == pytest.approx(0.96)
-
-    def test_does_not_mutate_input_chunks(self):
-        chunk = make_chunk("test", 0.8, "pageindex")
-        original_score = chunk.relevance_score
-        merge_results([chunk], [])
-        assert chunk.relevance_score == original_score  # input not mutated
-
-    def test_sorted_by_score_descending(self):
-        chunks = [make_chunk(f"content {i}", float(i) / 10, "pageindex") for i in range(1, 4)]
-        result = merge_results(chunks, [])
-        scores = [r.relevance_score for r in result]
-        assert scores == sorted(scores, reverse=True)
+    merged = merge_results(chunks("a1", "a2", "a3"), chunks("b1", "a1"), chunks("c1"))
+    assert [c.content for c in merged] == ["a1", "b1", "c1", "a2", "a3"]
+    assert merge_results([], []) == []
 
 
 @pytest.mark.asyncio

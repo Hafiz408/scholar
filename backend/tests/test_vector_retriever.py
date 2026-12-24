@@ -65,11 +65,10 @@ async def test_vector_search_maps_rows_to_retrieved_chunks():
 
 
 @pytest.mark.asyncio
-async def test_vector_search_returns_empty_on_exception():
-    """vector_search catches exceptions and returns [] rather than raising."""
+async def test_a_search_outage_is_not_reported_as_nothing_found():
     with patch("app.retrieval.vector_retriever.embed_query", side_effect=ConnectionError("db down")):
-        result = await vector_search("query", ["src-1"], top_k=5)
-    assert result == []
+        with pytest.raises(ConnectionError):
+            await vector_search("query", ["src-1"], top_k=5)
 
 
 @pytest.mark.asyncio

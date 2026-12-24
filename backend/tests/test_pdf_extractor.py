@@ -70,3 +70,30 @@ def test_symbols_of_old_tex_fonts_are_told_apart_by_shape(monkeypatch):
         pdf_extractor.pdfium_c, "FPDFText_GetUnicode", lambda _, i: ord(("\x02" + text)[i])
     )
     assert pdf_extractor._page_text(page) == "x: Heap.top a : b s1 ↦ n1 t → u no!"
+
+
+def test_one_damaged_page_does_not_cost_the_book(tmp_path, monkeypatch):
+    from unittest.mock import MagicMock
+    import pypdfium2 as pdfium
+    from app.ingestion import pdf_extractor
+
+    def text(page):
+        if page == 2:
+            raise pdfium.PdfiumError("Failed to load page.")
+        return f"text {page}"
+
+    pdf = MagicMock()
+    pdf.__len__.return_value = 3
+    pdf.__getitem__.side_effect = lambda i: MagicMock(number=i + 1, get_objects=lambda **_: [])
+    monkeypatch.setattr(pdf_extractor.pdfium, "PdfDocument", lambda _: pdf)
+    monkeypatch.setattr(pdf_extractor, "_page_text", lambda page: text(page.number))
+    pages, meta = pdf_extractor.extract_pdf("x.pdf")
+    assert [p["page_number"] for p in pages] == [1, 3] and meta["total_pages"] == 3
+
+
+async def test_an_unreadable_book_falls_back_to_stored_passages(tmp_path, monkeypatch):
+    from app.retrieval import outline
+
+    (tmp_path / "old.pdf").write_bytes(b"%PDF-1.4 truncated")
+    monkeypatch.setattr(outline.settings, "upload_dir", str(tmp_path))
+    assert await outline.session_pages('[{"source_id": "old", "start": 1, "end": 2}]') == []

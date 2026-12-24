@@ -1,6 +1,6 @@
 import asyncio
 from math import ceil
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from app.core.llm_factory import get_structured_llm
 from app.agents.prompts import PLANNER_SYSTEM_PROMPT
 
@@ -20,7 +20,7 @@ class SessionPlan(BaseModel):
     topic: str
     estimated_minutes: int
     focus_chapters: list[str]
-    pages: list[PageRange] = []
+    pages: list[PageRange] = Field(default_factory=list)  # OpenAI's strict schemas may refuse "= []"
 
 
 class StudyPlanOutput(BaseModel):
