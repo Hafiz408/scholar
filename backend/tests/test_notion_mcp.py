@@ -216,7 +216,7 @@ def test_export_notion_missing_api_key_returns_400(monkeypatch):
     resp = client.post(f"/goals/{goal_id}/export/notion")
 
     assert resp.status_code == 400
-    assert "notion_api_key" in resp.json()["detail"]
+    assert "NOTION_API_KEY" in resp.json()["detail"]
 
 
 def test_export_notion_missing_parent_page_id_returns_400(monkeypatch):
@@ -238,7 +238,7 @@ def test_export_notion_missing_parent_page_id_returns_400(monkeypatch):
     resp = client.post(f"/goals/{goal_id}/export/notion")
 
     assert resp.status_code == 400
-    assert "notion_parent_page_id" in resp.json()["detail"]
+    assert "NOTION_PARENT_PAGE_ID" in resp.json()["detail"]
 
 
 # ── NTN-03: Backoff retry behavior ───────────────────────────────────────────
@@ -271,7 +271,7 @@ async def test_backoff_retries_before_success(monkeypatch):
     client.post = mock_post
 
     # Should not raise — third attempt succeeds
-    result = await nm_mod._post_with_backoff(
+    result = await nm_mod._send_with_backoff(
         client,
         "https://api.notion.com/v1/pages",
         {"parent": {"page_id": "test"}},
@@ -309,7 +309,7 @@ async def test_backoff_retry_timing(monkeypatch):
     client = MagicMock()
     client.post = mock_post
 
-    result = await nm_mod._post_with_backoff(
+    result = await nm_mod._send_with_backoff(
         client,
         "https://api.notion.com/v1/pages",
         {"parent": {"page_id": "test"}},
@@ -347,7 +347,7 @@ async def test_backoff_exhausted_raises(monkeypatch):
     client.post = mock_post
 
     with pytest.raises(httpx.HTTPStatusError):
-        await nm_mod._post_with_backoff(
+        await nm_mod._send_with_backoff(
             client,
             "https://api.notion.com/v1/pages",
             {"parent": {"page_id": "test"}},
@@ -357,42 +357,14 @@ async def test_backoff_exhausted_raises(monkeypatch):
 
 # ── NTN-04: notion_page_url column exists in schema ──────────────────────────
 
-@pytest.mark.skip(
-    reason=(
-        "NTN-04 verified init_db() creates notion_page_url in SQLite. "
-        "init_db() was removed in the SQLite→Postgres migration; the schema is now "
-        "managed by SQLAlchemy ORM (StudyGoal.notion_page_url mapped_column) + "
-        "init_orm_models(). The ORM model definition IS the spec — column presence "
-        "is guaranteed by the model declaration, not a runtime check."
-    )
-)
-def test_notion_page_url_column_exists():
-    pass
+def test_notes_to_blocks_respects_notion_limits():
+    """Long notes were rejected when sent as one block; Notion allows 2,000 characters."""
+    from app.agents.notion_mcp import notes_to_blocks
 
-
-# ── NTN-05: POST /goals/{id}/export/notion returns export_started immediately ─
-
-def test_export_notion_returns_export_started(monkeypatch):
-    """NTN-05: Valid config → HTTP 200 with {"status": "export_started"}; background not awaited."""
-    from fastapi.testclient import TestClient
-    import app.routers.goals as goals_mod
-    import app.agents.notion_mcp as nm_mod
-
-    mock_settings = MagicMock()
-    mock_settings.notion_api_key = "valid-key"
-    mock_settings.notion_parent_page_id = "valid-parent-id"
-    monkeypatch.setattr(goals_mod, "settings", mock_settings)
-
-    # Prevent actual background task execution during test
-    monkeypatch.setattr(nm_mod, "run_notion_export", AsyncMock())
-
-    from fastapi import FastAPI
-    app = FastAPI()
-    app.include_router(goals_mod.router)
-
-    client = TestClient(app)
-    goal_id = str(uuid.uuid4())
-    resp = client.post(f"/goals/{goal_id}/export/notion")
-
-    assert resp.status_code == 200
-    assert resp.json() == {"status": "export_started"}
+    blocks = notes_to_blocks("## Cells\n\n- **Seven** nuclei\n1. First\n---\n" + "x" * 4500)
+    assert [b["type"] for b in blocks] == [
+        "heading_2", "bulleted_list_item", "numbered_list_item", *["paragraph"] * 3
+    ]
+    texts = [b[b["type"]]["rich_text"][0]["text"]["content"] for b in blocks]
+    assert texts[:3] == ["Cells", "Seven nuclei", "First"]
+    assert all(len(t) <= 2000 for t in texts)

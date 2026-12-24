@@ -16,10 +16,10 @@ interface StatCardProps {
 
 function StatCard({ href, label, icon, value, isLoading, error }: StatCardProps) {
   return (
-    <Link href={href} className="block">
+    <Link href={href} className="block h-full">
       <Card
         interactive
-        className="flex flex-col items-start gap-1 p-5"
+        className="flex h-full flex-col items-start gap-1 p-3 md:p-5"
       >
         <span className="text-2xl leading-none" aria-hidden>
           {icon}
@@ -62,10 +62,10 @@ export default function StatsStrip() {
 
   return (
     <section aria-label="Overview statistics" className="mb-10">
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-3 gap-3 md:gap-4">
         <StatCard
           href="/knowledge"
-          label="Sources indexed"
+          label="Books ready"
           icon="📚"
           value={indexedCount}
           isLoading={sourcesLoading}
@@ -81,7 +81,7 @@ export default function StatsStrip() {
         />
         <StatCard
           href="/super"
-          label="Super threads"
+          label="Conversations"
           icon="✨"
           value={threadsCount}
           isLoading={threadsLoading}

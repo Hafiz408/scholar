@@ -4,17 +4,15 @@ export type SourceType = "pdf" | "url";
 export type IngestionStatus = "pending" | "indexing_pageindex" | "indexing_vectors" | "ready" | "failed";
 export type GoalLevel = "beginner" | "intermediate" | "advanced";
 export type SessionStatus = "pending" | "in_progress" | "complete";
-export type RetrievalStrategy = "pageindex" | "vector" | "hybrid";
-
 export interface KnowledgeSource {
   id: string;
   title: string;
   source_type: SourceType;
-  file_path?: string;
   url?: string;
   page_count: number;
   pageindex_doc_id?: string;
   status: IngestionStatus;
+  error?: string | null;
   created_at: string;
 }
 
@@ -41,6 +39,7 @@ export interface StudySession {
   status: SessionStatus;
   quiz_score?: number;
   notes_markdown?: string;
+  followup_for?: string | null; // set on optional practice sessions
   created_at: string;
 }
 
@@ -52,13 +51,12 @@ export interface StudyPlan {
 }
 
 export interface RetrievedChunk {
+  number?: number; // the [n] used in the answer
   source_id: string;
   source_title: string;
   content: string;
   page_number?: number;
   section_title?: string;
-  relevance_score: number;
-  retrieval_method: RetrievalStrategy;
 }
 
 export interface ChatMessage {
@@ -75,15 +73,18 @@ export interface QuizQuestion {
   explanation?: string;
 }
 
+export interface QuestionResult {
+  question_id: string;
+  correct: boolean;
+  explanation: string;
+  correct_index: number;
+}
+
 export interface QuizResult {
   score: number;
   total_questions: number;
   correct_count: number;
-  per_question: Array<{
-    question_id: string;
-    correct: boolean;
-    explanation: string;
-  }>;
+  per_question: QuestionResult[];
   followup_session_added?: boolean;
   followup_session?: StudySession | null;
 }
@@ -102,11 +103,7 @@ export interface TestResult {
   correct_count: number;
   goal_complete: boolean;
   weak_session_numbers: number[];
-  per_question: Array<{
-    question_id: string;
-    correct: boolean;
-    explanation: string;
-  }>;
+  per_question: QuestionResult[];
 }
 
 // ─── Dashboard / summary shapes (GET /goals, GET /super/threads) ───────────────
@@ -131,13 +128,8 @@ export interface SuperThreadSummary {
   updated_at: string;
 }
 
-export interface SuperThreadMessage {
-  role: string;
-  content: string;
-}
-
 export interface SuperThreadDetail {
   thread_id: string;
   title: string | null;
-  messages: SuperThreadMessage[];
+  messages: ChatMessage[];
 }

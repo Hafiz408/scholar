@@ -151,12 +151,8 @@ async def test_vision_max_pages_caps_llm_calls(monkeypatch):
 async def test_pipeline_calls_vision_augmentation_for_pdf(monkeypatch):
     """VIS-05: run_ingestion calls augment_pages_with_vision for pdf source_type.
 
-    Note: pipeline.py imports augment_pages_with_vision via a local import inside
-    the pdf branch. We patch app.ingestion.vision_extractor.augment_pages_with_vision
-    before run_ingestion executes so the local `from ... import` picks up our mock.
     """
     import app.ingestion.pipeline as pipeline_mod
-    import app.ingestion.vision_extractor as ve_mod
 
     call_log = {"called": False, "file_path": None}
 
@@ -165,11 +161,7 @@ async def test_pipeline_calls_vision_augmentation_for_pdf(monkeypatch):
         call_log["file_path"] = file_path
         return pages
 
-    # Patch augment_pages_with_vision on the vision_extractor module.
-    # Pipeline does: from app.ingestion.vision_extractor import augment_pages_with_vision
-    # inside the function body — the local import will resolve to the patched attribute
-    # because sys.modules["app.ingestion.vision_extractor"] is already loaded.
-    monkeypatch.setattr(ve_mod, "augment_pages_with_vision", fake_augment)
+    monkeypatch.setattr(pipeline_mod, "augment_pages_with_vision", fake_augment)
 
     # Patch extract_pdf — called via asyncio.to_thread (sync callable)
     monkeypatch.setattr(
@@ -211,7 +203,6 @@ async def test_pipeline_calls_vision_augmentation_for_pdf(monkeypatch):
         source_id="test-uuid",
         file_path="/fake/path/book.pdf",
         url=None,
-        source_type="pdf",
         title="Test Book",
     )
     assert call_log["called"] is True

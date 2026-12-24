@@ -55,7 +55,11 @@ async def generate_session_quiz(session_id: str) -> list[QuizQuestionPublic]:
         notes_markdown=notes_markdown,
         topic=row["topic"],
         level=goal_obj.level,
+        pages=row["pages"],
     )
+
+    if not questions:
+        raise HTTPException(status_code=502, detail="The quiz could not be created. Please try again.")
 
     # Persist full questions (with correct_index) to Postgres for scoring later
     async with get_session() as session:
@@ -98,12 +102,15 @@ async def submit_session_quiz(session_id: str, body: QuizSubmitRequest) -> dict:
 
     result = evaluate_quiz(questions, body.answers)
 
+    # A practice retake never lowers the score or reopens a finished topic.
+    best_score = max(result.score, row["quiz_score"] or 0.0)
+
     # Persist score and mark session complete
     async with get_session() as session:
         await session.execute(
             update(StudySession)
             .where(StudySession.id == session_id)
-            .values(quiz_score=result.score, status="complete")
+            .values(quiz_score=best_score, status="complete")
         )
         await session.commit()
 
@@ -111,7 +118,10 @@ async def submit_session_quiz(session_id: str, body: QuizSubmitRequest) -> dict:
     followup_result = {"followup_session_added": False, "followup_session": None}
     try:
         from app.agents.adaptive_planner import handle_quiz_failure
-        followup_result = await handle_quiz_failure(session_id)
+        wrong = {r.question_id for r in result.per_question if not r.correct}
+        followup_result = await handle_quiz_failure(
+            session_id, missed=[q.question for q in questions if q.id in wrong]
+        )
     except Exception as e:
         logger.error("Adaptive planner failed for session %s: %s", session_id, e)
 
@@ -120,5 +130,6 @@ async def submit_session_quiz(session_id: str, body: QuizSubmitRequest) -> dict:
         "total_questions": result.total_questions,
         "correct_count": result.correct_count,
         "per_question": [pq.model_dump() for pq in result.per_question],
+        "best_score": best_score,
         **followup_result,
     }

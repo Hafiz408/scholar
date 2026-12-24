@@ -1,96 +1,63 @@
-'use client'
-
 import Link from 'next/link'
+import { Badge, Card } from '@/components/ui'
 import type { StudySession } from '@/types'
 
-type SessionState = 'locked' | 'available' | 'in_progress' | 'complete'
-
-function getSessionState(session: StudySession, prevSession?: StudySession): SessionState {
-  if (session.status === 'complete') return 'complete'
-  if (session.status === 'in_progress') return 'in_progress'
-  if (session.session_number === 1) return 'available'
-  if (prevSession?.status === 'complete') return 'available'
-  return 'locked'
-}
-
-const STATE_STYLES: Record<SessionState, string> = {
-  locked: 'opacity-50 cursor-not-allowed border-gray-200',
-  available: 'border-blue-300 cursor-pointer hover:bg-blue-50',
-  in_progress: 'border-yellow-400 bg-yellow-50',
-  complete: 'border-green-400 bg-green-50',
-}
-
-interface StudyPlanProps {
-  sessions: StudySession[]
-}
-
-export default function StudyPlan({ sessions }: StudyPlanProps) {
+/** The ordered sessions of a goal. A session unlocks once the planned one before it is complete. */
+export default function StudyPlan({ sessions }: { sessions: StudySession[] }) {
   return (
-    <div className="space-y-3">
-      {sessions.map((session, index) => {
-        const prevSession = index > 0 ? sessions[index - 1] : undefined
-        const state = getSessionState(session, prevSession)
-        const stateStyle = STATE_STYLES[state]
+    <ol className="space-y-3">
+      {sessions.map((session, i) => {
+        // Follow-ups are optional practice: never locked, and never in the way.
+        const previous = sessions.slice(0, i).findLast((s) => !s.followup_for)
+        const locked =
+          session.status === 'pending' &&
+          !session.followup_for &&
+          previous !== undefined &&
+          previous.status !== 'complete'
+        const score = session.quiz_score
 
         const card = (
-          <div
-            className={`border-2 rounded-lg p-4 flex items-start gap-3 ${stateStyle}`}
+          <Card
+            interactive={!locked}
+            className={`flex items-start gap-4 p-4 ${locked ? 'bg-surface-subtle shadow-none' : ''}`}
           >
-            {/* Session number badge */}
-            <span className="flex-shrink-0 w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-sm font-bold text-gray-700">
-              {session.session_number}
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-50 text-sm font-semibold text-primary-700">
+              {session.followup_for ? '+' : session.session_number}
             </span>
-
-            {/* Session info */}
-            <div className="flex-1 min-w-0">
-              <h3 className="font-medium text-gray-900 truncate">{session.title}</h3>
-              <p className="text-sm text-gray-600">{session.topic}</p>
-              <p className="text-xs text-gray-400 mt-1">~{session.estimated_minutes} min</p>
+            <div className="min-w-0 flex-1">
+              <h3 className="font-medium text-ink">{session.title}</h3>
+              <p className="mt-0.5 text-sm text-ink-soft">{session.topic}</p>
+              <p className="mt-1 text-xs text-ink-muted">
+                About {session.estimated_minutes} min
+                {session.followup_for && ' · Optional practice'}
+                {locked && ` · Opens after session ${previous?.session_number}`}
+              </p>
             </div>
-
-            {/* State pill / quiz badge */}
-            <div className="flex-shrink-0 flex flex-col items-end gap-1">
-              {state === 'locked' && (
-                <span className="text-gray-400" aria-label="Locked">
-                  {'\uD83D\uDD12'}
-                </span>
-              )}
-              {state === 'available' && (
-                <span className="text-xs px-2 py-1 rounded-full bg-blue-100 text-blue-700 font-medium">
-                  Available
-                </span>
-              )}
-              {state === 'in_progress' && (
-                <span className="text-xs px-2 py-1 rounded-full bg-yellow-100 text-yellow-700 font-medium">
-                  In Progress
-                </span>
-              )}
-              {state === 'complete' && (
-                <>
-                  <span className="text-xs px-2 py-1 rounded-full bg-green-100 text-green-700 font-medium">
-                    Complete
-                  </span>
-                  {session.quiz_score != null && (
-                    <span className="text-xs px-2 py-1 rounded-full bg-green-600 text-white font-medium">
-                      {Math.round(session.quiz_score * 100)}%
-                    </span>
-                  )}
-                </>
+            <div className="flex shrink-0 flex-col items-end gap-1">
+              {locked && <Badge tone="neutral">Locked</Badge>}
+              {!locked && session.status === 'pending' && <Badge tone="info">Start</Badge>}
+              {session.status === 'in_progress' && <Badge tone="info">In progress</Badge>}
+              {session.status === 'complete' && (
+                <Badge tone={score != null && score < 0.65 ? 'warning' : 'success'}>
+                  {score == null ? 'Complete' : `${score < 0.65 ? 'Review' : 'Passed'}: ${Math.round(score * 100)}%`}
+                </Badge>
               )}
             </div>
-          </div>
+          </Card>
         )
 
-        if (state === 'available' || state === 'in_progress') {
-          return (
-            <Link key={session.id} href={`/study/${session.id}`}>
-              {card}
-            </Link>
-          )
-        }
-
-        return <div key={session.id}>{card}</div>
+        return (
+          <li key={session.id}>
+            {locked ? (
+              card
+            ) : (
+              <Link href={`/study/${session.id}`} className="block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400">
+                {card}
+              </Link>
+            )}
+          </li>
+        )
       })}
-    </div>
+    </ol>
   )
 }

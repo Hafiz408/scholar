@@ -1,4 +1,6 @@
+import asyncio
 import os
+import re
 import time
 from contextlib import asynccontextmanager
 
@@ -19,6 +21,7 @@ from app.core.logging import (
 )
 from app.core.database import get_async_engine, get_engine
 from app.core.db_schema import init_orm_models, init_pgvector_schema
+from app.ingestion.pipeline import resume_ingestion
 from app.routers.knowledge import router as knowledge_router
 from app.routers.goals import router as goals_router
 from app.routers.sessions import router as sessions_router
@@ -46,14 +49,14 @@ async def lifespan(app: FastAPI):
     init_pgvector_schema()
     await init_orm_models()
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-    from app.agents.orchestrator import build_graph
     async with AsyncPostgresSaver.from_conn_string(settings.database_url) as checkpointer:
         await checkpointer.setup()
         app.state.checkpointer = checkpointer
-        app.state.graph = build_graph(checkpointer)
         try:
+            resume = asyncio.create_task(resume_ingestion())
             yield
         finally:
+            resume.cancel()
             await get_async_engine().dispose()
 
 
@@ -62,13 +65,48 @@ app = FastAPI(title="Scholar API", version="0.1.0", lifespan=lifespan)
 # Allow the Next.js frontend (any localhost port) to call the API directly.
 # Needed because the frontend's /api proxy can pass through a trailing-slash
 # redirect to an absolute backend URL, which the browser treats as cross-origin.
+LOCAL_ORIGIN = r"http://(localhost|127\.0\.0\.1)(:\d+)?"
 app.add_middleware(
     CORSMiddleware,
-    allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
+    allow_origin_regex=LOCAL_ORIGIN,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# "backend" is the Docker service name; "testserver" is what the test client sends.
+LOCAL_HOST = r"(localhost|127\.0\.0\.1|\[::1\]|backend|testserver)(:\d+)?"
+
+
+@app.middleware("http")
+async def reject_foreign_hosts(request: Request, call_next):
+    """Refuse a website whose own domain was pointed at this machine to read the student's data.
+
+    The frontend's proxy passes on the name the browser used in X-Forwarded-Host.
+    """
+    hosts = [request.headers.get("host", ""), *request.headers.getlist("x-forwarded-host")]
+    if not all(re.fullmatch(LOCAL_HOST, host) for host in hosts):
+        return JSONResponse(
+            status_code=403, content={"error": {"status": 403, "detail": "Unknown host refused"}}
+        )
+    return await call_next(request)
+
+
+@app.middleware("http")
+async def reject_cross_site_writes(request: Request, call_next):
+    """Stop other websites from posting to this login-free app through the user's browser."""
+    origin = request.headers.get("origin")
+    if (
+        origin
+        and request.method not in ("GET", "HEAD", "OPTIONS")
+        and not re.fullmatch(LOCAL_ORIGIN, origin)
+    ):
+        return JSONResponse(
+            status_code=403,
+            content={"error": {"status": 403, "detail": "Cross-site request refused"}},
+        )
+    return await call_next(request)
+
 
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
@@ -142,7 +180,10 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
-    """Keep 422 with the standard field-level detail, in the consistent shape."""
+    """Return 422 with one readable message per invalid field."""
+    detail = "; ".join(
+        f"{e['loc'][-1]}: {e['msg'].removeprefix('Value error, ')}" for e in exc.errors()
+    )
     logger.warning(
         "[%s] Validation error on %s: %s",
         get_request_id(),
@@ -151,7 +192,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     )
     return JSONResponse(
         status_code=422,
-        content={"error": {"status": 422, "detail": exc.errors()}},
+        content={"error": {"status": 422, "detail": detail}},
         headers=_error_headers(),
     )
 
@@ -185,6 +226,7 @@ def health_check():
                 text("SELECT extname FROM pg_extension WHERE extname = 'vector'")
             ).fetchone()
         pgvector_status = "active" if row else "missing"
-    except Exception as e:
-        return {"status": "error", "detail": str(e)}
+    except Exception:
+        logger.exception("Health check failed")
+        return {"status": "error", "detail": "The database can't be reached"}
     return {"status": "ok", "pgvector": pgvector_status}

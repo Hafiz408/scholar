@@ -9,7 +9,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const BASE =
-  'inline-flex items-center justify-center gap-2 rounded-xl font-medium transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400 focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50'
+  'inline-flex items-center justify-center gap-2 rounded-xl font-medium transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400 focus-visible:ring-offset-2 focus-visible:ring-offset-surface aria-disabled:cursor-not-allowed aria-disabled:opacity-50'
 
 const VARIANTS: Record<ButtonVariant, string> = {
   primary:
@@ -25,9 +25,12 @@ const SIZES: Record<ButtonSize, string> = {
   md: 'px-4 py-2.5 text-sm',
 }
 
+export function buttonClass(variant: ButtonVariant = 'primary', size: ButtonSize = 'md', className = '') {
+  return [BASE, VARIANTS[variant], SIZES[size], className].join(' ')
+}
+
 /**
- * Base button. For navigation, wrap with next/link's <Link> (or pass legacyBehavior)
- * — this component renders a native <button>. Variants: primary | secondary |
+ * Base button. For navigation use LinkButton. Variants: primary | secondary |
  * ghost | danger. Sizes: sm | md.
  */
 export default function Button({
@@ -35,12 +38,17 @@ export default function Button({
   size = 'md',
   className = '',
   type = 'button',
+  disabled = false,
+  onClick,
   ...props
 }: ButtonProps) {
   return (
     <button
       type={type}
-      className={[BASE, VARIANTS[variant], SIZES[size], className].join(' ')}
+      // A natively disabled button drops keyboard focus, so stay focusable and ignore presses.
+      aria-disabled={disabled || undefined}
+      onClick={(e) => (disabled ? e.preventDefault() : onClick?.(e))}
+      className={buttonClass(variant, size, className)}
       {...props}
     />
   )

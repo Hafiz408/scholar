@@ -65,11 +65,10 @@ async def test_vector_search_maps_rows_to_retrieved_chunks():
 
 
 @pytest.mark.asyncio
-async def test_vector_search_returns_empty_on_exception():
-    """vector_search catches exceptions and returns [] rather than raising."""
+async def test_a_search_outage_is_not_reported_as_nothing_found():
     with patch("app.retrieval.vector_retriever.embed_query", side_effect=ConnectionError("db down")):
-        result = await vector_search("query", ["src-1"], top_k=5)
-    assert result == []
+        with pytest.raises(ConnectionError):
+            await vector_search("query", ["src-1"], top_k=5)
 
 
 @pytest.mark.asyncio
@@ -77,7 +76,7 @@ async def test_vector_search_respects_top_k():
     """top_k value must be forwarded to the sync search function."""
     captured_top_k = []
 
-    def capture_sync(embedding, source_ids, top_k):
+    def capture_sync(query, embedding, source_ids, top_k):
         captured_top_k.append(top_k)
         return []
 
@@ -86,3 +85,30 @@ async def test_vector_search_respects_top_k():
             await vector_search("query", ["src-1"], top_k=10)
 
     assert captured_top_k == [10]
+
+
+def test_keyword_search_finds_a_word_inside_a_dotted_name():
+    """Postgres would otherwise index Heap.replace as one word."""
+    import uuid
+    import psycopg2
+    from app.config import settings
+    from app.retrieval.vector_retriever import _vector_search_sync
+
+    source = str(uuid.uuid4())
+    ones = [1.0] * settings.embedding_dimensions
+    conn = psycopg2.connect(settings.database_url)
+    conn.autocommit = True
+    try:
+        with conn.cursor() as cur:
+            for i, text in enumerate(["Heap.replace(7, h)", *["filler text"] * 30]):
+                cur.execute(
+                    "INSERT INTO knowledge_chunks (id, source_id, source_title, page_number, chunk_index, content, embedding)"
+                    " VALUES (%s, %s, 'B', %s, 0, %s, %s::vector)",
+                    (str(uuid.uuid4()), source, i + 1, text, str(ones)),
+                )
+        rows = _vector_search_sync("replace", ones, [source], 1)
+        assert rows[0][2] == "Heap.replace(7, h)"
+    finally:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM knowledge_chunks WHERE source_id = %s", (source,))
+        conn.close()

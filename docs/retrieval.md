@@ -54,26 +54,27 @@ Zero LLM calls at query time (pure vector math) and it works for **any** source 
 
 ## The Router
 
-A lightweight classifier picks the strategy per query. If the source has **no** tree it short-circuits to `vector` with no LLM call; otherwise one structured-output call returns the decision.
+A lightweight classifier picks the strategy per query. One structured-output call returns the strategy and the query's **key terms**, which keyword search uses so that filler words can't hide the right page. If the source has **no** tree the strategy is always `vector`; if the call fails, search continues as `vector` on the whole query.
 
 | Query type | Strategy | Example |
 |-----------|----------|---------|
-| Structural / navigational | `pageindex` | "What does the unit on climate change cover?" |
+| Structural / navigational | `pageindex`, run together with vector search | "What does the unit on climate change cover?" |
 | Factual / semantic | `vector` | "Define genetic diversity." |
 | Mixed | `hybrid` | "How does Unit III define water scarcity and how does it relate to agriculture?" |
-| No tree available | `vector` (fallback, no LLM) | any query on a vector-only source |
+| No tree available | `vector` (fallback) | any query on a vector-only source |
 
 ---
 
 ## Hybrid Merge
 
-For `hybrid`, both retrievers run **concurrently**, then results are merged by weighted score and de-duplicated by a content hash:
+For `hybrid`, both retrievers run **concurrently**. Results are then taken in turns, first from section search (itself taking turns between books), then from vector and word search, without repeats. No single book or long section can crowd out an exact word match.
 
-```
-combined_score = 0.6 × pageindex_score + 0.4 × vector_score
-```
+### Always applied
 
-The 0.6/0.4 weighting favors PageIndex's structural coherence while letting vector hits surface precise facts the section-level retrieval might dilute.
+- **Rare words:** passages sharing the question's rarest words are added to vector results, because embeddings blur names and technical terms.
+- **Several books:** each book contributes at least its two best passages, so one book can't crowd out another.
+- **No dead ends:** if section search finds nothing, vector search runs. Sources without an outline, such as web pages, are always searched by vector too.
+- **Exact pages:** sections are passed to the model page by page. The model cites passage numbers, and only cited passages are shown.
 
 ---
 

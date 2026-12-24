@@ -5,7 +5,6 @@ import {
   listGoals,
   listSources,
   listSuperThreads,
-  getSuperThread,
 } from './api'
 
 /**
@@ -21,17 +20,13 @@ export function useGoals() {
 }
 
 export function useSources() {
-  return useSWR('sources', () => listSources())
+  return useSWR('sources', () => listSources(), {
+    // Check often only while a book is still being read.
+    refreshInterval: (sources) =>
+      sources?.some((s) => s.status !== 'ready' && s.status !== 'failed') ? 2000 : 0,
+  })
 }
 
 export function useSuperThreads() {
   return useSWR('super-threads', () => listSuperThreads())
-}
-
-/** Pass `null` to skip the request (e.g. before a thread is selected). */
-export function useSuperThread(threadId: string | null) {
-  return useSWR(
-    threadId ? (['super-thread', threadId] as const) : null,
-    () => getSuperThread(threadId as string)
-  )
 }

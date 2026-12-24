@@ -6,44 +6,32 @@ Every important Scholar flow as a diagram. For component context, see [architect
 
 ## 1 — Document Ingestion
 
-Upload returns a `source_id` immediately; processing runs as a background task through four stages. PageIndex tree-building is the expensive step and degrades gracefully on failure.
+Upload returns a `source_id` immediately; the rest runs in the background. The book is usable as soon as its text is embedded, usually within seconds. The PageIndex outline takes minutes for a long book, so it is added afterwards.
 
 ```mermaid
 sequenceDiagram
     participant U as User
     participant API as FastAPI /knowledge
     participant P as Pipeline
-    participant PI as PageIndex Builder
-    participant EM as Embedder
     participant PG as Postgres/pgvector
     participant FS as Disk
 
-    U->>API: POST /knowledge/upload (PDF or URL)
-    API->>PG: INSERT knowledge_sources (status=pending)
-    API-->>U: { source_id }  ← returns immediately
-    API->>P: BackgroundTask: run_ingestion()
-
-    Note over P: Stage 1 — Text extraction (+ optional vision for diagrams)
-    P->>PG: UPDATE page_count
-
-    Note over P: Stage 2 — PageIndex tree (PDF only)
-    P->>PG: status = indexing_pageindex
-    P->>PI: build_pageindex_tree()
-    Note over PI: ~140–220 LLM calls build a hierarchical<br/>tree with node_id + summary + text
-    PI->>FS: write {source_id}_tree.json
-    PI-->>P: source_id (or None on failure → vector-only)
-
-    Note over P: Stage 3 — Vector embeddings
-    P->>PG: status = indexing_vectors
-    P->>EM: chunk (600/100) → embed → upsert
-    EM->>PG: UPSERT (source_id, chunk_index, content, vector)
-
-    Note over P: Stage 4 — Ready
-    P->>PG: status = ready, pageindex_doc_id = source_id (or NULL)
-
-    U->>API: GET /knowledge/{id}/status (poll)
-    API-->>U: { status: "ready" }
+    U->>API: POST /knowledge/upload (PDF or public URL)
+    API->>PG: INSERT source (status=pending)
+    API-->>U: { source_id }
+    API->>P: run_ingestion()
+    P->>P: extract text (private addresses refused)
+    alt no readable text
+        P->>PG: status = failed, with the reason
+    else
+        P->>PG: status = indexing_vectors, embed chunks
+        P->>PG: status = ready
+        P->>FS: build and save the PageIndex outline
+        P->>PG: save pageindex_doc_id
+    end
 ```
+
+Sources left unfinished by a restart are picked up again at startup.
 
 ---
 
@@ -63,12 +51,8 @@ sequenceDiagram
     participant LLM as LLM
 
     API->>RO: classify_query(query, source_ids)
-    alt source has no PageIndex tree
-        RO-->>API: "vector" (no LLM call)
-    else has tree
-        RO->>LLM: classify → pageindex | vector | hybrid
-        RO-->>API: strategy
-    end
+    RO->>LLM: classify → pageindex | vector | hybrid, plus key terms
+    RO-->>API: strategy (always "vector" if no PageIndex tree) + key terms
 
     alt pageindex
         API->>PI: fetch_pageindex_chunks()
@@ -122,7 +106,7 @@ stateDiagram-v2
     SessionActive --> ChatActive: user asks questions
     ChatActive --> SessionActive: grounded SSE answer
 
-    SessionActive --> QuizGenerated: quiz/generate (MCQs from notes)
+    SessionActive --> QuizGenerated: quiz/generate (MCQs from notes, checked against book pages)
     QuizGenerated --> QuizSubmitted: quiz/submit (pure-Python scoring)
     QuizSubmitted --> SessionComplete: score saved, status → complete
     QuizSubmitted --> AdaptiveInserted: score < 65%
@@ -134,7 +118,7 @@ stateDiagram-v2
 
 ## 4 — Adaptive Follow-up (score < 65%)
 
-When a quiz is failed, the adaptive planner inserts a remedial session **after** the current one and renumbers the rest — atomically, so a second failure can't corrupt the order.
+When a quiz is failed, the adaptive planner adds one **optional** practice session beside the current one. It shares that session's number and shows as "+" in the plan, so planned sessions never change number.
 
 ```mermaid
 sequenceDiagram
@@ -150,13 +134,13 @@ sequenceDiagram
     API->>DB: UPDATE session: quiz_score, status=complete
     alt score below 0.65
         API->>AD: handle_quiz_failure(session_id)
-        AD->>DB: fetch session_number fresh by UUID
+        AD->>DB: fetch session by UUID; skip if it already has practice
         AD->>AD: generate a targeted remedial session
-        AD->>DB: shift later session_numbers +1, INSERT follow-up
+        AD->>DB: INSERT practice session (same session_number, followup_for set)
         AD-->>API: { followup_session }
     end
     API-->>U: { score, followup_session_added, followup_session }
-    Note over U: Frontend shows an "Adaptive session added" banner
+    Note over U: Frontend shows an "Optional practice added" banner
 ```
 
 ---
@@ -171,13 +155,14 @@ stateDiagram-v2
     Idle --> Generating: POST /goals/{id}/test/generate
     note right of Generating
         Final-Test agent pulls 1–2 MCQs per session
-        (capped at 15), each tagged with its session
+        (capped at 20), written and checked against
+        the book pages that session teaches
     end note
     Generating --> Active: questions rendered
     Active --> Scored: POST /goals/{id}/test/submit
     note right of Scored
         ≥ 70% → goal marked complete (confetti 🎉)
-        weak sessions (below 50%) surfaced for review
+        weak sessions (50% or less) surfaced for review
     end note
     Scored --> [*]
 ```
@@ -186,7 +171,7 @@ stateDiagram-v2
 
 ## 6 — Super Agent (cross-knowledge-base chat)
 
-A single chat grounded across **all** ready sources, with history keyed by a client-owned `thread_id` (from `localStorage`) so it persists across visits.
+A single chat grounded across **all** ready sources, with history keyed by a client-owned `thread_id` (created by the browser) so it persists across visits.
 
 ```mermaid
 sequenceDiagram

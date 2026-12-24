@@ -8,33 +8,22 @@ RetrievedChunk objects.
 All failures return [] — never raise — so the hybrid retriever falls back
 to vector-only without disruption.
 """
+import asyncio
 import json
 from app.core.logging import get_logger
 import re
 from pathlib import Path
 from typing import Optional
 
-from openai import AsyncOpenAI
-
 from app.agents.prompts import PAGEINDEX_TREE_SEARCH_PROMPT
 from app.config import settings
+from app.ingestion.pdf_extractor import extract_pdf
+from app.core.llm_factory import chunk_text, get_llm
 from app.models.schemas import RetrievedChunk
 
 logger = get_logger(__name__)
 
-# Module-level LLM client singleton (connection-pooled).
-_llm_client: Optional[AsyncOpenAI] = None
-
-
-def _get_llm_client() -> AsyncOpenAI:
-    global _llm_client
-    if _llm_client is None:
-        _llm_client = AsyncOpenAI(
-            api_key=settings.llm_api_key or settings.openai_api_key or None,
-            base_url=settings.llm_base_url or None,
-        )
-    return _llm_client
-
+MAX_SECTION_PAGES = 6
 
 def _tree_path(doc_id: str) -> Path:
     return Path(settings.upload_dir) / f"{doc_id}_tree.json"
@@ -47,6 +36,38 @@ def _load_tree(doc_id: str) -> Optional[dict]:
         logger.warning("PageIndex: tree file not found for doc_id=%s", doc_id)
         return None
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def load_sections(doc_id: Optional[str]) -> list[dict]:
+    """Every section of a book in reading order, or [] if it has no outline."""
+    tree = _load_tree(doc_id) if doc_id else None
+    return [
+        {**node, "summary": node.get("summary") or node.get("prefix_summary") or ""}
+        for node in _walk((tree or {}).get("structure") or [])
+    ]
+
+
+def _walk(nodes: list):
+    """Every node of a tree, depth-first in reading order."""
+    for node in nodes:
+        yield node
+        yield from _walk(node.get("nodes") or [])
+
+
+def _section_passages(node: dict, doc_id: str) -> list[tuple[int, str]]:
+    """(page, text) for a section's opening pages, so an answer can cite the exact page."""
+    start, end = node.get("start_index") or 1, node.get("end_index") or 1
+    summary = node.get("summary") or node.get("prefix_summary") or ""
+    passages = []
+    if end - start >= MAX_SECTION_PAGES and summary:
+        passages.append((start, f"Summary of '{node.get('title')}' (p.{start}-{end}): {summary}"))
+    pdf = Path(settings.upload_dir) / f"{doc_id}.pdf"
+    if pdf.exists():
+        pages, _ = extract_pdf(str(pdf), start, min(end, start + MAX_SECTION_PAGES - 1))
+        passages += [(p["page_number"], p["text"]) for p in pages]
+    elif text := node.get("text"):
+        passages.append((start, text))
+    return passages
 
 
 def _flatten_skeleton(nodes: list, depth: int = 0) -> str:
@@ -64,18 +85,6 @@ def _flatten_skeleton(nodes: list, depth: int = 0) -> str:
     return "\n".join(lines)
 
 
-def _collect_nodes_by_ids(nodes: list, target_ids: set) -> list:
-    """Walk the tree depth-first and return nodes whose id is in target_ids."""
-    result = []
-    for node in nodes:
-        if node.get("node_id") in target_ids:
-            result.append(node)
-        children = node.get("nodes") or []
-        if children:
-            result.extend(_collect_nodes_by_ids(children, target_ids))
-    return result
-
-
 async def _ask_llm_for_node_ids(skeleton: str, query: str, top_k: int) -> list[str]:
     """Call the LLM to select relevant section IDs from the document outline."""
     prompt = PAGEINDEX_TREE_SEARCH_PROMPT.format(
@@ -83,13 +92,8 @@ async def _ask_llm_for_node_ids(skeleton: str, query: str, top_k: int) -> list[s
         query=query,
         top_k=top_k,
     )
-    client = _get_llm_client()
-    response = await client.chat.completions.create(
-        model=settings.llm_model,
-        messages=[{"role": "user", "content": prompt}],
-        temperature=0,
-    )
-    content = response.choices[0].message.content.strip()
+    reply = await get_llm(temperature=0).ainvoke([{"role": "user", "content": prompt}])
+    content = chunk_text(reply)
 
     # Extract a JSON array from the response (guard against prose wrapping).
     match = re.search(r"\[.*?\]", content, re.DOTALL)
@@ -149,29 +153,27 @@ async def fetch_pageindex_chunks(
         # Preserve LLM-ranked order: id → rank position.
         id_rank = {nid: rank for rank, nid in enumerate(node_ids)}
         target_ids = set(node_ids)
-        matched = _collect_nodes_by_ids(nodes, target_ids)
+        matched = [n for n in _walk(nodes) if n.get("node_id") in target_ids]
 
-        chunks = []
-        for node in matched:
-            text = node.get("text") or node.get("summary") or ""
-            if not text:
-                continue
-            rank = id_rank.get(node.get("node_id", ""), len(matched))
-            chunks.append(
-                RetrievedChunk(
-                    source_id=source_id,
-                    source_title=source_title,
-                    content=text,
-                    page_number=node.get("start_index"),
-                    section_title=node.get("title"),
-                    relevance_score=1.0 / (1 + rank),
-                    retrieval_method="pageindex",
+        matched.sort(key=lambda n: id_rank.get(n.get("node_id", ""), len(node_ids)))
+        chunks, seen = [], set()
+        for rank, node in enumerate(matched[:top_k]):
+            for page, text in await asyncio.to_thread(_section_passages, node, doc_id):
+                if (page, text) in seen:  # neighbouring sections share pages
+                    continue
+                seen.add((page, text))
+                chunks.append(
+                    RetrievedChunk(
+                        source_id=source_id,
+                        source_title=source_title,
+                        content=text,
+                        page_number=page,
+                        section_title=node.get("title"),
+                        relevance_score=1.0 / (1 + rank),
+                        retrieval_method="pageindex",
+                    )
                 )
-            )
-
-        # Sort by relevance (higher score = lower rank index).
-        chunks.sort(key=lambda c: c.relevance_score, reverse=True)
-        return chunks[:top_k]
+        return chunks
 
     except Exception as exc:
         logger.error("PageIndex retrieval failed (doc_id=%s): %s", doc_id, exc)

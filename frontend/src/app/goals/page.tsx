@@ -1,16 +1,19 @@
 'use client'
 
 import Link from 'next/link'
+import { errorMessage } from '@/lib/api'
+import { dueLabel, nextStep } from '@/lib/goals'
 import { useGoals } from '@/lib/hooks'
 import type { GoalSummary } from '@/types'
 import {
-  Button,
   Card,
   Badge,
   Skeleton,
   PageHeader,
   EmptyState,
   ProgressRing,
+  LinkButton,
+  ErrorState,
 } from '@/components/ui'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -18,14 +21,6 @@ import {
 function pct(completed: number, total: number): number {
   if (!total) return 0
   return Math.round((completed / total) * 100)
-}
-
-function deadlineLabel(days: number): string {
-  if (days <= 0) return 'No deadline'
-  if (days === 1) return '1 day left'
-  if (days <= 7) return `${days} days left`
-  const weeks = Math.round(days / 7)
-  return `~${weeks} week${weeks !== 1 ? 's' : ''} left`
 }
 
 function sortGoals(goals: GoalSummary[]): GoalSummary[] {
@@ -69,7 +64,6 @@ function SkeletonCard() {
 function GoalCard({ goal }: { goal: GoalSummary }) {
   const progress = pct(goal.completed_sessions, goal.total_sessions)
   const isComplete = goal.status === 'complete'
-  const nextSession = goal.completed_sessions + 1
 
   const progressLabel =
     isComplete ? (
@@ -77,12 +71,6 @@ function GoalCard({ goal }: { goal: GoalSummary }) {
     ) : (
       `${progress}%`
     )
-
-  const sessionLabel = isComplete
-    ? 'Completed'
-    : goal.total_sessions > 0
-    ? `Session ${nextSession} of ${goal.total_sessions}`
-    : 'No sessions yet'
 
   return (
     <Link href={`/goals/${goal.id}`} className="group block focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400 rounded-xl">
@@ -114,13 +102,13 @@ function GoalCard({ goal }: { goal: GoalSummary }) {
             strokeWidth={7}
             label={progressLabel}
           />
-          <p className="text-sm text-ink-soft">{sessionLabel}</p>
+          <p className="text-sm text-ink-soft">{nextStep(goal)}</p>
         </div>
 
         {/* Footer: deadline */}
         <div className="mt-auto flex items-center justify-between border-t border-surface-border pt-3 text-xs text-ink-muted">
-          <span>{goal.level}</span>
-          <span>{deadlineLabel(goal.deadline_days)}</span>
+          <span className="capitalize">{goal.level}</span>
+          <span>{isComplete ? '' : dueLabel(goal)}</span>
         </div>
       </Card>
     </Link>
@@ -130,28 +118,20 @@ function GoalCard({ goal }: { goal: GoalSummary }) {
 // ─── Page ──────────────────────────────────────────────────────────────────────
 
 export default function GoalsDashboard() {
-  const { data: goals, isLoading, error } = useGoals()
+  const { data: goals, isLoading, error, mutate } = useGoals()
 
   return (
-    <div className="px-8 py-8">
+    <div className="page max-w-6xl">
       <PageHeader
         title="Goals"
         subtitle="Track your study goals and session progress."
         actions={
-          <Link href="/goals/new">
-            <Button variant="primary" size="md">
-              + New Goal
-            </Button>
-          </Link>
+          <LinkButton href="/goals/new">New goal</LinkButton>
         }
       />
 
       {/* Error state */}
-      {error && (
-        <p className="text-sm text-danger-600">
-          Failed to load goals: {error instanceof Error ? error.message : 'Unknown error'}
-        </p>
-      )}
+      {error && <ErrorState message={errorMessage(error)} onRetry={() => mutate()} />}
 
       {/* Loading state — skeleton grid */}
       {isLoading && !error && (
@@ -169,9 +149,7 @@ export default function GoalsDashboard() {
           title="No study goals yet"
           description="Create your first goal and Scholar will build a personalised study plan for you."
         >
-          <Link href="/goals/new">
-            <Button variant="primary">Create your first goal</Button>
-          </Link>
+          <LinkButton href="/goals/new">Create your first goal</LinkButton>
         </EmptyState>
       )}
 

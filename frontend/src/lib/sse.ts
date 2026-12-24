@@ -41,151 +41,101 @@ async function* parseSSE(
 }
 
 /**
- * Stream notes for a session via POST /sessions/{sessionId}/start.
- * Returns a cleanup function for useEffect.
+ * POST to an SSE endpoint and pass each event to `handle` until it returns true (finished).
+ * Always ends by finishing or calling onError, so callers never stay locked.
+ * Returns a cancel function.
  */
+function stream(
+  path: string,
+  body: object,
+  handle: (event: string, data: string) => boolean | void,
+  onError: (msg: string) => void
+): () => void {
+  const ctrl = new AbortController()
+
+  ;(async () => {
+    try {
+      const res = await fetch(`/api${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: ctrl.signal,
+      })
+      if (!res.ok || !res.body) {
+        onError('Scholar could not respond. Please try again.')
+        return
+      }
+      for await (const { event, data } of parseSSE(res.body.getReader())) {
+        if (event === 'error') {
+          onError(unwrapErrorData(data))
+          return
+        }
+        if (handle(event, data)) return
+      }
+      onError('The connection ended early. Please try again.')
+    } catch {
+      if (!ctrl.signal.aborted) onError('Connection lost. Please try again.')
+    }
+  })()
+
+  return () => ctrl.abort()
+}
+
+/** Stream a session's study notes. */
 export function streamNotes(
   sessionId: string,
   onChunk: (chunk: string) => void,
-  onDone: (totalChars: number) => void,
+  onDone: () => void,
   onError: (msg: string) => void
 ): () => void {
-  const ctrl = new AbortController()
-
-  ;(async () => {
-    try {
-      const res = await fetch(`/api/sessions/${sessionId}/start`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-        signal: ctrl.signal,
-      })
-      if (!res.ok || !res.body) {
-        onError(`Notes stream failed: ${res.status}`)
-        return
+  return stream(
+    `/sessions/${sessionId}/start`,
+    {},
+    (event, data) => {
+      if (event === 'notes_chunk') onChunk(JSON.parse(data).content)
+      if (event === 'notes_done') {
+        onDone()
+        return true
       }
-      for await (const { event, data } of parseSSE(res.body.getReader())) {
-        if (event === 'notes_chunk') {
-          const parsed = JSON.parse(data) as { content: string }
-          onChunk(parsed.content)
-        } else if (event === 'notes_done') {
-          const parsed = JSON.parse(data) as { total_chars: number }
-          onDone(parsed.total_chars)
-          break
-        } else if (event === 'error') {
-          onError(unwrapErrorData(data))
-          break
-        }
-      }
-    } catch (err: unknown) {
-      if (err instanceof Error && err.name !== 'AbortError') {
-        onError('Notes stream error')
-      }
-    }
-  })()
-
-  return () => ctrl.abort()
+    },
+    onError
+  )
 }
 
-/**
- * Stream chat response for a session via POST /sessions/{sessionId}/chat.
- * Returns a cleanup function for useEffect.
- */
-export function streamChat(
-  sessionId: string,
-  message: string,
+function streamAnswer(
+  path: string,
+  body: object,
   onToken: (token: string) => void,
   onCitations: (chunks: RetrievedChunk[]) => void,
   onDone: () => void,
   onError: (msg: string) => void
 ): () => void {
-  const ctrl = new AbortController()
-
-  ;(async () => {
-    try {
-      const res = await fetch(`/api/sessions/${sessionId}/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message }),
-        signal: ctrl.signal,
-      })
-      if (!res.ok || !res.body) {
-        onError(`Chat stream failed: ${res.status}`)
-        return
+  return stream(
+    path,
+    body,
+    (event, data) => {
+      if (event === 'token') onToken(JSON.parse(data).content)
+      if (event === 'citations') onCitations(JSON.parse(data).chunks)
+      if (event === 'done') {
+        onDone()
+        return true
       }
-      for await (const { event, data } of parseSSE(res.body.getReader())) {
-        if (event === 'token') {
-          const parsed = JSON.parse(data) as { content: string }
-          onToken(parsed.content)
-        } else if (event === 'citations') {
-          const parsed = JSON.parse(data) as { chunks: RetrievedChunk[] }
-          onCitations(parsed.chunks)
-        } else if (event === 'done') {
-          onDone()
-          break
-        } else if (event === 'error') {
-          onError(unwrapErrorData(data))
-          break
-        }
-      }
-    } catch (err: unknown) {
-      if (err instanceof Error && err.name !== 'AbortError') {
-        onError('Chat stream error')
-      }
-    }
-  })()
-
-  return () => ctrl.abort()
+    },
+    onError
+  )
 }
 
-/**
- * Stream super agent chat response via POST /super/chat/stream.
- * thread_id must be a localStorage UUID (per SUP-03 — never generate server-side).
- * Returns a cleanup function for useEffect.
- */
-export function streamSuperChat(
-  message: string,
-  threadId: string,
+type AnswerHandlers = [
   onToken: (token: string) => void,
   onCitations: (chunks: RetrievedChunk[]) => void,
   onDone: () => void,
-  onError: (msg: string) => void
-): () => void {
-  const ctrl = new AbortController()
+  onError: (msg: string) => void,
+]
 
-  ;(async () => {
-    try {
-      const res = await fetch('/api/super/chat/stream', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message, thread_id: threadId }),
-        signal: ctrl.signal,
-      })
-      if (!res.ok || !res.body) {
-        onError(`Super chat stream failed: ${res.status}`)
-        return
-      }
-      for await (const { event, data } of parseSSE(res.body.getReader())) {
-        if (event === 'token') {
-          const parsed = JSON.parse(data) as { content: string }
-          onToken(parsed.content)
-        } else if (event === 'citations') {
-          const parsed = JSON.parse(data) as { chunks: RetrievedChunk[] }
-          onCitations(parsed.chunks)
-        } else if (event === 'done') {
-          onDone()
-          break
-        } else if (event === 'error') {
-          onError(unwrapErrorData(data))
-          break
-        }
-      }
-    } catch (err: unknown) {
-      if (err instanceof Error && err.name !== 'AbortError') {
-        onError('Super chat stream error')
-      }
-    }
-  })()
+/** Stream an answer in a session's chat. */
+export const streamChat = (sessionId: string, message: string, ...handlers: AnswerHandlers) =>
+  streamAnswer(`/sessions/${sessionId}/chat`, { message }, ...handlers)
 
-  return () => ctrl.abort()
-}
+/** Stream a Super Agent answer. threadId is created by the browser. */
+export const streamSuperChat = (message: string, threadId: string, ...handlers: AnswerHandlers) =>
+  streamAnswer('/super/chat/stream', { message, thread_id: threadId }, ...handlers)

@@ -1,44 +1,100 @@
-import pdfplumber
-import pypdf
-from app.core.logging import get_logger
+import re
+import threading
 
-logger = get_logger(__name__)
+import pypdfium2 as pdfium
+import pypdfium2.raw as pdfium_c
+
+_pdfium_lock = threading.Lock()  # PDFium is not thread-safe
+
+# Old TeX fonts put ligatures on control characters.
+_LIGATURES = {"\x0b": "ff", "\x0c": "fi", "\r": "fl", "\x0e": "ffi", "\x0f": "ffl"}
 
 
-def extract_pdf(file_path: str) -> tuple[list[dict], dict]:
-    """Extract text from a PDF file page by page.
+DOT, ARROW = "\ue000", "\ue001"  # private-use placeholders for misread symbols
 
-    Uses pdfplumber as primary extractor with pypdf as per-page fallback.
-    Pages with fewer than 20 words (blank/diagram-only) are skipped.
 
-    Returns:
-        (pages, metadata) where pages is a list of page dicts and
-        metadata is {"total_pages": int}.
-        Each page dict: {"page_number": int, "text": str, "has_images": bool, "word_count": int}
+def _clean(text: str) -> str:
+    text = text.replace("\r\n", "\n")
+    text = re.sub(r"[\x02\ufffe]\n?", "", text)  # PDFium's mark for a word hyphenated across lines
+    # Only beside a letter: elsewhere the same codes are maths symbols and bullets.
+    text = re.sub(
+        r"(?<=[A-Za-z])[\x0b-\x0f]|[\x0b-\x0f](?=[A-Za-z])", lambda m: _LIGATURES[m[0]], text
+    )
+    return re.sub(r"[\x00-\x08\x0b-\x1f\ufffd\uffff]", "", text)
+
+
+def _page_text(page) -> str:
+    """The page's text, with symbols that old TeX maths fonts put on other codes put right.
+
+    Those fonts store "." as ":" and an arrow as "!", so only the drawn shape tells them apart:
+    a dot is about as tall as it is wide, an arrow is wider than tall. Colons and exclamation
+    marks are long and thin, upright or sideways.
+    """
+    textpage = page.get_textpage()
+    text = textpage.get_text_range()
+    codes = [pdfium_c.FPDFText_GetUnicode(textpage.raw, i) for i in range(textpage.count_chars())]
+    for char, drawn, low, high in ((":", DOT, 0.7, 1.5), ("!", ARROW, 1.2, 3)):
+        shapes = []
+        for i in (i for i, code in enumerate(codes) if code == ord(char)):
+            left, bottom, right, top = textpage.get_charbox(i)
+            width, height = right - left, top - bottom
+            shapes.append(drawn if height > 0 and low < width / height < high else char)
+        if len(shapes) == text.count(char):  # the text leaves out some characters
+            text = re.sub(re.escape(char), lambda _: shapes.pop(0), text)
+    text = re.sub(rf"(?<=\w) {DOT} ?(?=\w)", ".", text).replace(DOT, ".")
+    # "Maps to" is drawn as a bar, stored as 7, joined to an arrow.
+    text = text.replace(f" 7{ARROW}", " ↦").replace(ARROW, "→")
+    return _clean(text)
+
+
+def _last_number(text: str) -> int | None:
+    """The page's last line, if that is only a number."""
+    last = text.rstrip().rsplit("\n", 1)[-1].strip()
+    return int(last) if last.isdecimal() else None
+
+
+def extract_pdf(file_path: str, first: int = 1, last: int | None = None) -> tuple[list[dict], dict]:
+    """Extract text from pages first..last (1-based, default all), skipping pages that have
+    none (scans, blank pages). Raises ValueError if the file can't be opened.
+
+    PDFium is used because it decodes the fonts of older lecture notes, where PyMuPDF loses
+    digits and splits words.
+
+    Returns (pages, {"total_pages": int}); each page is
+    {"page_number": int, "text": str, "has_images": bool}.
     """
     pages = []
-    with pdfplumber.open(file_path) as pdf:
-        total = len(pdf.pages)
-        for i, page in enumerate(pdf.pages):
-            try:
-                text = page.extract_text() or ""
-                has_images = len(page.images) > 0
-            except Exception as e:
-                logger.warning(f"pdfplumber failed on page {i+1}: {e}, falling back to pypdf")
+    with _pdfium_lock:
+        try:
+            pdf = pdfium.PdfDocument(file_path)
+        except pdfium.PdfiumError as exc:
+            raise ValueError("not a readable PDF") from exc
+        try:
+            total = len(pdf)
+            end = min(last or total, total)
+            # One extra page each side, to recognise printed page numbers.
+            texts = {}
+            for n in range(max(1, first - 1), min(end + 1, total) + 1):
                 try:
-                    reader = pypdf.PdfReader(file_path)
-                    text = reader.pages[i].extract_text() or ""
-                    has_images = False
-                except Exception as e2:
-                    logger.warning(f"pypdf also failed on page {i+1}: {e2}, skipping")
-                    continue
-            words = text.split()
-            if len(words) < 20:
-                continue
-            pages.append({
-                "page_number": i + 1,
-                "text": text,
-                "has_images": has_images,
-                "word_count": len(words),
-            })
+                    texts[n] = _page_text(pdf[n - 1])
+                except pdfium.PdfiumError:
+                    texts[n] = ""  # one damaged page shouldn't cost the whole book
+            numbers = {n: _last_number(t) for n, t in texts.items()}
+            for number in range(first, end + 1):
+                text = texts[number]
+                printed = numbers[number]
+                # A footer counts up with the pages; a number that doesn't is data. Citing the
+                # footer would send students to the wrong page.
+                if printed is not None and (
+                    numbers.get(number - 1) == printed - 1 or numbers.get(number + 1) == printed + 1
+                ):
+                    text = text.rstrip().rpartition("\n")[0]
+                if text.strip():
+                    pages.append({
+                        "page_number": number,
+                        "text": text,
+                        "has_images": any(pdf[number - 1].get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_IMAGE], max_depth=3)),
+                    })
+        finally:
+            pdf.close()
     return pages, {"total_pages": total}

@@ -1,8 +1,7 @@
 'use client'
 
-import Link from 'next/link'
 import { useGoals, useSources } from '@/lib/hooks'
-import Button from '@/components/ui/Button'
+import LinkButton from '@/components/ui/LinkButton'
 import EmptyState from '@/components/ui/EmptyState'
 
 import IntroBanner from '@/components/home/IntroBanner'
@@ -24,17 +23,15 @@ import StatsStrip from '@/components/home/StatsStrip'
  * first source. The banner still renders above it.
  */
 export default function Home() {
-  const { data: goalsData, isLoading: goalsLoading } = useGoals()
-  const { data: sourcesData, isLoading: sourcesLoading } = useSources()
+  const { data: goalsData } = useGoals()
+  const { data: sourcesData } = useSources()
 
-  // Determine overall "empty workspace" — only after both loads resolve
-  const bothLoaded = !goalsLoading && !sourcesLoading
-  const hasGoals = goalsData && goalsData.length > 0
-  const hasSources = sourcesData && sourcesData.length > 0
-  const isEmptyWorkspace = bothLoaded && !hasGoals && !hasSources
+  // Only when both really loaded and are empty; a failed load is not an empty workspace.
+  const isEmptyWorkspace = goalsData?.length === 0 && sourcesData?.length === 0
 
   return (
-    <div className="max-w-5xl mx-auto px-6 py-10">
+    <div className="page max-w-5xl">
+      <title>Scholar</title>
       {/* ── 1. Dismissible intro banner ─────────────────────────────────────── */}
       <IntroBanner />
 
@@ -45,16 +42,11 @@ export default function Home() {
       {isEmptyWorkspace ? (
         <EmptyState
           icon="📖"
-          title="Start by adding your study material"
-          description="Upload a PDF or paste a URL and Scholar will index it, letting you create adaptive study goals with quizzes and guided sessions."
+          title="Start by adding a book"
+          description="Add a PDF or a web page. Scholar turns it into a study plan with notes, quizzes and a chat that answers from your book."
           className="mt-4"
         >
-          <Link href="/knowledge">
-            <Button variant="primary">Upload your first source</Button>
-          </Link>
-          <Link href="/goals/new">
-            <Button variant="secondary">Create a goal</Button>
-          </Link>
+          <LinkButton href="/knowledge">Add your first book</LinkButton>
         </EmptyState>
       ) : (
         <>

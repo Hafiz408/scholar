@@ -2,6 +2,7 @@ import Link from 'next/link'
 import Card from '@/components/ui/Card'
 import Badge from '@/components/ui/Badge'
 import ProgressRing from '@/components/ui/ProgressRing'
+import { dueLabel, nextStep } from '@/lib/goals'
 import type { GoalSummary } from '@/types'
 
 type BadgeTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger'
@@ -25,8 +26,6 @@ export default function GoalCard({ goal }: GoalCardProps) {
     goal.total_sessions > 0
       ? Math.round((goal.completed_sessions / goal.total_sessions) * 100)
       : 0
-
-  const nextSession = goal.completed_sessions + 1
 
   return (
     <Link href={`/goals/${goal.id}`} className="block">
@@ -62,14 +61,7 @@ export default function GoalCard({ goal }: GoalCardProps) {
           </p>
 
           <p className="mt-2 text-xs text-ink-muted">
-            Resume &middot; Session{' '}
-            <span className="font-medium text-ink-soft">
-              {nextSession}
-            </span>{' '}
-            of{' '}
-            <span className="font-medium text-ink-soft">
-              {goal.total_sessions}
-            </span>
+            Next: {nextStep(goal)} · {dueLabel(goal)}
           </p>
         </div>
       </Card>

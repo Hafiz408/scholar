@@ -1,5 +1,6 @@
 import type { ChatMessage } from '@/types'
 import CitationChips from './CitationChips'
+import Markdown from './Markdown'
 
 interface MessageBubbleProps {
   message: ChatMessage
@@ -18,21 +19,25 @@ export default function MessageBubble({ message, isStreaming = false }: MessageB
     <div className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
       <div
         className={[
-          'max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-relaxed shadow-soft',
+          'max-w-[92%] break-words rounded-2xl md:max-w-[85%] px-4 py-3 text-sm leading-relaxed shadow-soft',
           isUser
             ? 'bg-primary-600 text-white'
             : 'border border-surface-border bg-surface-card text-ink-soft',
         ].join(' ')}
       >
-        {message.content || (isStreaming ? '' : '')}
+        {isUser ? (
+          <p className="whitespace-pre-wrap">{message.content}</p>
+        ) : (
+          <Markdown>{message.content}</Markdown>
+        )}
         {isStreaming && (
-          <span className="ml-0.5 inline-block h-3.5 w-0.5 animate-pulse bg-current opacity-70" aria-hidden />
+          <span className="text-xs text-ink-muted">{message.content ? '▋' : 'Searching your books…'}</span>
         )}
       </div>
 
       {/* Citation chips — only on completed assistant messages */}
       {!isUser && !isStreaming && message.citations && message.citations.length > 0 && (
-        <div className="mt-1.5 max-w-[80%]">
+        <div className="mt-1.5 max-w-[85%]">
           <CitationChips citations={message.citations} />
         </div>
       )}

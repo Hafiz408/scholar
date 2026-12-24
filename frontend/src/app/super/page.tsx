@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { mutate } from 'swr'
 import { streamSuperChat } from '@/lib/sse'
-import { useSuperThreads, useSuperThread, useSources } from '@/lib/hooks'
+import { deleteSuperThread, errorMessage, followConversation, withoutPending, getSuperThread } from '@/lib/api'
+import { focusSoon } from '@/lib/focus'
+import { useSuperThreads, useSources } from '@/lib/hooks'
 import { Button } from '@/components/ui'
 import ThreadRail from '@/components/super/ThreadRail'
-import MessageBubble from '@/components/super/MessageBubble'
+import MessageBubble from '@/components/MessageBubble'
 import type { ChatMessage } from '@/types'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -25,51 +27,25 @@ export default function SuperPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
   const [isStreaming, setIsStreaming] = useState(false)
-
-  // Whether we've seeded the message list from the server thread yet.
-  // Used to avoid re-seeding on every render.
-  const seededThreadIdRef = useRef<string | null>(null)
+  const [pending, setPending] = useState(false) // an answer from an earlier visit; it doesn't block a new question
+  const [status, setStatus] = useState('') // announced to screen readers
 
   const cancelRef = useRef<(() => void) | null>(null)
-  const messagesEndRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   // ── Data hooks ──────────────────────────────────────────────────────────────
 
-  const { data: threadList = [], isLoading: threadsLoading } = useSuperThreads()
-  // Fetch thread detail only for existing (server-known) threads, i.e. ones that
-  // appear in the thread list.  A brand-new local UUID won't be in the list until
-  // the first message is sent, so we skip the fetch to avoid a 404.
-  const threadExistsOnServer = threadList.some((t) => t.thread_id === activeThreadId)
-  const { data: threadDetail } = useSuperThread(
-    threadExistsOnServer ? activeThreadId : null
-  )
+  const { data: threadList = [], isLoading: threadsLoading, error: threadsError } = useSuperThreads()
+  const [railOpen, setRailOpen] = useState(false) // small screens only
 
   // ── Source count (optional header badge) ────────────────────────────────────
-  const { data: sources = [] } = useSources()
+  const { data: sources = [], isLoading: sourcesLoading, error: sourcesError } = useSources()
   const readySourceCount = sources.filter((s) => s.status === 'ready').length
-
-  // ── Thread history seeding ───────────────────────────────────────────────────
-  // When a user clicks an existing thread in the rail, load its server messages
-  // into the local message list exactly once (skip if already seeded, or if
-  // we're actively streaming).
-  useEffect(() => {
-    if (!threadDetail) return
-    if (seededThreadIdRef.current === activeThreadId) return
-    if (isStreaming) return
-
-    const serverMessages: ChatMessage[] = threadDetail.messages.map((m) => ({
-      role: m.role as 'user' | 'assistant',
-      content: m.content,
-      citations: [],
-    }))
-    setMessages(serverMessages)
-    seededThreadIdRef.current = activeThreadId
-  }, [threadDetail, activeThreadId, isStreaming])
 
   // ── Auto-scroll ──────────────────────────────────────────────────────────────
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    listRef.current?.scrollTo(0, listRef.current.scrollHeight)
   }, [messages])
 
   // ── SSE cleanup on unmount ───────────────────────────────────────────────────
@@ -82,10 +58,11 @@ export default function SuperPage() {
   // ── Handlers ─────────────────────────────────────────────────────────────────
 
   const handleNewChat = useCallback(() => {
+    setStatus('')
     cancelRef.current?.()
     cancelRef.current = null
     setIsStreaming(false)
-    seededThreadIdRef.current = null
+    setPending(false)
     setMessages([])
     setInput('')
     setActiveThreadId(freshThreadId())
@@ -97,74 +74,88 @@ export default function SuperPage() {
       cancelRef.current?.()
       cancelRef.current = null
       setIsStreaming(false)
-      seededThreadIdRef.current = null
+      setPending(false)
       setMessages([])
       setInput('')
       setActiveThreadId(threadId)
+      cancelRef.current = followConversation(
+        () => getSuperThread(threadId).then((thread) => thread.messages),
+        (loaded, pending) => {
+          setMessages(pending ? [...loaded, { role: 'assistant', content: '', citations: [] }] : loaded)
+          setPending(pending)
+        },
+        () => {
+          setStatus('This conversation could not be loaded')
+          setActiveThreadId(freshThreadId()) // so choosing it again retries
+          setMessages([
+            {
+              role: 'assistant',
+              content: '_This conversation could not be loaded. Please try again._',
+              citations: [],
+            },
+          ])
+        }
+      )
     },
     [activeThreadId]
   )
 
+  async function handleDeleteThread(threadId: string) {
+    if (!window.confirm("Delete this conversation? This can't be undone.")) return
+    try {
+      await deleteSuperThread(threadId)
+      if (threadId === activeThreadId) handleNewChat()
+      focusSoon('new-chat')
+      mutate('super-threads')
+    } catch (err) {
+      window.alert(errorMessage(err))
+    }
+  }
+
   const handleSend = useCallback(() => {
     const msg = input.trim()
     if (!msg || isStreaming) return
+    cancelRef.current?.() // stop loading history, or it would replace this turn
+    setPending(false)
 
     setInput('')
+    if (textareaRef.current) textareaRef.current.style.height = 'auto'
     setIsStreaming(true)
+    setStatus('Scholar is answering')
+    textareaRef.current?.focus()
 
     // Optimistically append user + empty assistant bubbles.
     setMessages((prev) => [
-      ...prev,
+      ...withoutPending(prev),
       { role: 'user', content: msg, citations: [] },
       { role: 'assistant', content: '', citations: [] },
     ])
+
+    const updateAnswer = (change: (last: ChatMessage) => ChatMessage) =>
+      setMessages((prev) => {
+        const last = prev[prev.length - 1]
+        return last?.role === 'assistant' ? [...prev.slice(0, -1), change(last)] : prev
+      })
 
     const cancel = streamSuperChat(
       msg,
       activeThreadId,
       // onToken — append to last assistant bubble
-      (token) => {
-        setMessages((prev) => {
-          const updated = [...prev]
-          const last = updated[updated.length - 1]
-          if (last?.role === 'assistant') {
-            updated[updated.length - 1] = {
-              ...last,
-              content: last.content + token,
-            }
-          }
-          return updated
-        })
-      },
+      (token) => updateAnswer((m) => ({ ...m, content: m.content + token })),
       // onCitations — set on last assistant bubble
-      (chunks) => {
-        setMessages((prev) => {
-          const updated = [...prev]
-          const last = updated[updated.length - 1]
-          if (last?.role === 'assistant') {
-            updated[updated.length - 1] = { ...last, citations: chunks }
-          }
-          return updated
-        })
-      },
+      (citations) => updateAnswer((m) => ({ ...m, citations })),
       // onDone — stop streaming, revalidate rail so new/updated thread shows up
       () => {
         setIsStreaming(false)
+        setStatus('Answer ready')
         mutate('super-threads')
       },
       // onError
       (errMsg) => {
-        setMessages((prev) => {
-          const updated = [...prev]
-          const last = updated[updated.length - 1]
-          if (last?.role === 'assistant') {
-            updated[updated.length - 1] = {
-              ...last,
-              content: `Error: ${errMsg}`,
-            }
-          }
-          return updated
-        })
+        updateAnswer((m) => ({ ...m, content: [m.content, `_${errMsg}_`].filter(Boolean).join('\n\n') }))
+        setInput(msg) // so the question needn't be typed again
+        setStatus(`The answer failed. ${errMsg}`)
+        mutate('super-threads')
         setIsStreaming(false)
       }
     )
@@ -174,7 +165,7 @@ export default function SuperPage() {
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
         e.preventDefault()
         handleSend()
       }
@@ -189,45 +180,56 @@ export default function SuperPage() {
 
   // ─── Streaming indicator on the last assistant bubble ────────────────────────
   const lastMessageIsStreaming =
-    isStreaming &&
+    (isStreaming || pending) &&
     messages.length > 0 &&
     messages[messages.length - 1].role === 'assistant'
 
   return (
     // Full-height two-pane layout; the main <main> in layout is overflow-auto,
     // so we set this container to fill the viewport height.
-    <div className="flex h-full overflow-hidden">
+    <div className="relative flex h-full overflow-hidden">
+      <title>Super Agent · Scholar</title>
       {/* ── Thread rail (left) ─────────────────────────────────────────────── */}
       <ThreadRail
         threads={sortedThreads}
         isLoading={threadsLoading}
+        failed={Boolean(threadsError)}
+        open={railOpen}
+        onClose={() => {
+          if (railOpen) focusSoon('open-chats')
+          setRailOpen(false)
+        }}
+        onDeleteThread={handleDeleteThread}
         activeThreadId={activeThreadId}
         onNewChat={handleNewChat}
         onSelectThread={handleSelectThread}
       />
 
       {/* ── Conversation pane (right) ──────────────────────────────────────── */}
-      <div className="flex flex-1 flex-col overflow-hidden">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden" inert={railOpen}>
         {/* Header */}
-        <header className="flex flex-shrink-0 items-center justify-between border-b border-surface-border bg-surface-card px-6 py-4 shadow-soft">
-          <div>
-            <h1 className="font-serif text-2xl font-semibold tracking-tight text-ink">
+        <header className="flex flex-shrink-0 items-center justify-between border-b border-surface-border bg-surface-card px-4 py-3 shadow-soft md:px-6 md:py-4">
+          <Button variant="secondary" size="sm" id="open-chats" className="mr-3 md:hidden" onClick={() => setRailOpen(true)}>
+            Chats
+          </Button>
+          <div className="min-w-0 flex-1">
+            <h1 className="font-serif text-xl font-semibold tracking-tight text-ink md:text-2xl">
               Super Agent
             </h1>
             <p className="mt-0.5 text-xs text-ink-muted">
-              Ask anything across all your indexed sources
+              Ask one question across all your books
             </p>
           </div>
           {readySourceCount > 0 && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-success-500/20 bg-success-50 px-3 py-1 text-xs font-medium text-success-700">
+            <span className="hidden items-center gap-1.5 rounded-full border border-success-500/20 md:inline-flex bg-success-50 px-3 py-1 text-xs font-medium text-success-700">
               <span className="h-1.5 w-1.5 rounded-full bg-success-500" aria-hidden />
-              {readySourceCount} source{readySourceCount !== 1 ? 's' : ''} ready
+              {readySourceCount} book{readySourceCount !== 1 ? 's' : ''} ready
             </span>
           )}
         </header>
 
         {/* Messages area */}
-        <div className="flex-1 overflow-y-auto px-6 py-6">
+        <div ref={listRef} className="flex-1 overflow-y-auto px-4 py-6 md:px-6" tabIndex={0} role="region" aria-label="Conversation">
           {messages.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center text-center">
               <div className="mb-4 text-5xl" aria-hidden>
@@ -237,8 +239,9 @@ export default function SuperPage() {
                 What would you like to explore?
               </h2>
               <p className="mt-2 max-w-sm text-sm text-ink-muted">
-                Ask a question across all your indexed books and papers. The agent
-                will retrieve the most relevant passages and synthesise an answer.
+                {readySourceCount > 0 || sourcesLoading || sourcesError
+                  ? 'Answers come only from your books, with the exact pages they came from.'
+                  : 'Add a book first, then ask anything about it here.'}
               </p>
             </div>
           ) : (
@@ -253,13 +256,15 @@ export default function SuperPage() {
                   />
                 )
               })}
-              <div ref={messagesEndRef} />
             </div>
           )}
         </div>
 
         {/* Input row */}
-        <div className="flex-shrink-0 border-t border-surface-border bg-surface-card px-6 py-4">
+        <div className="flex-shrink-0 border-t border-surface-border bg-surface-card px-4 py-3 md:px-6 md:py-4">
+          <p role="status" className="sr-only">
+            {status}
+          </p>
           <div className="mx-auto flex max-w-2xl items-end gap-3">
             <textarea
               ref={textareaRef}
@@ -267,12 +272,12 @@ export default function SuperPage() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Ask across all your books… (Enter to send, Shift+Enter for newline)"
-              disabled={isStreaming}
+              placeholder="Ask across all your books…"
+              readOnly={isStreaming}
+              aria-label="Ask across all your books"
               className={[
-                'flex-1 resize-none rounded-xl border border-surface-border bg-surface px-4 py-3 text-sm text-ink-soft placeholder:text-ink-muted',
+                'min-w-0 flex-1 resize-none rounded-xl border border-surface-ring bg-surface px-4 py-3 text-base md:text-sm text-ink-soft placeholder:text-ink-muted',
                 'focus:border-primary-400 focus:outline-none focus:ring-2 focus:ring-primary-400/30',
-                'disabled:cursor-not-allowed disabled:opacity-50',
                 'max-h-36 overflow-y-auto leading-relaxed',
               ].join(' ')}
               style={{
@@ -291,6 +296,7 @@ export default function SuperPage() {
               onClick={handleSend}
               disabled={isStreaming || !input.trim()}
               className="flex-shrink-0"
+              aria-label="Send" // the dots shown while answering have no text
             >
               {isStreaming ? (
                 <span className="flex items-center gap-1.5">

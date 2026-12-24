@@ -1,9 +1,10 @@
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 from fastapi.responses import StreamingResponse
+from app.agents.grounded_chat import load_messages
 from app.agents.super_agent import stream_super_chat
 from app.models.schemas import SuperThreadDetail, SuperThreadSummary
-from app.repositories.super_threads_repo import list_threads, get_thread, upsert_thread_on_message
+from app.repositories.super_threads_repo import delete_thread, list_threads, get_thread, upsert_thread_on_message
 
 router = APIRouter(prefix="/super", tags=["super"])
 
@@ -48,26 +49,22 @@ async def get_super_threads() -> list[dict]:
     return await list_threads()
 
 
+@router.delete("/threads/{thread_id}", status_code=204)
+async def delete_super_thread(thread_id: str) -> None:
+    """Delete a conversation and its saved messages."""
+    if not await delete_thread(thread_id):
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+
 @router.get("/threads/{thread_id}", response_model=SuperThreadDetail)
 async def get_super_thread(thread_id: str, request: Request) -> dict:
     """Load a thread's title and message history (messages from the checkpointer)."""
     meta = await get_thread(thread_id)
 
-    checkpointer = request.app.state.checkpointer
-    config = {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
-    checkpoint_tuple = await checkpointer.aget_tuple(config)
+    messages = await load_messages(request.app.state.checkpointer, thread_id)
 
-    if meta is None and checkpoint_tuple is None:
+    if meta is None and not messages:
         raise HTTPException(status_code=404, detail="Thread not found")
-
-    messages: list[dict] = []
-    if checkpoint_tuple and checkpoint_tuple.checkpoint:
-        state_messages = (
-            checkpoint_tuple.checkpoint.get("channel_values", {}).get("messages", [])
-        )
-        for m in state_messages:
-            if isinstance(m, dict) and "role" in m and "content" in m:
-                messages.append({"role": m["role"], "content": m["content"]})
 
     return {
         "thread_id": thread_id,

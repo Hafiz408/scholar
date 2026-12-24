@@ -43,6 +43,18 @@ async def start_session(session_id: str, request: Request):
         raise HTTPException(status_code=404, detail="Session not found")
 
     sess_obj, goal_obj = result
+    async with get_db_session() as session:
+        other_topics = (
+            await session.scalars(
+                select(StudySession.topic).where(
+                    StudySession.goal_id == goal_obj.id,
+                    StudySession.id != session_id,
+                    StudySession.followup_for.is_(None),
+                )
+            )
+        ).all()
+    if sess_obj.followup_for:
+        other_topics = []  # a follow-up revisits its original session
 
     if sess_obj.status not in ("pending", "in_progress"):
         raise HTTPException(status_code=409, detail=f"Session status is '{sess_obj.status}' — cannot start")
@@ -52,7 +64,7 @@ async def start_session(session_id: str, request: Request):
     level = goal_obj.level
 
     async def event_generator():
-        async for event in stream_notes(session_id, topic, source_ids, level):
+        async for event in stream_notes(session_id, topic, source_ids, level, other_topics, sess_obj.pages):
             if await request.is_disconnected():
                 break
             yield event

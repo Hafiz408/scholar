@@ -60,6 +60,8 @@ At the core is a **dual retrieval engine** with two complementary strategies, se
 
 ## 📊 Does it actually work?
 
+> These scores were measured in June 2026, before keyword search and page-level citations were added. Run the benchmark again before quoting them.
+
 The retrieval strategies are benchmarked head-to-head with **[RAGAS](https://docs.ragas.io)** on a 30-question golden set, using a bundled **Environmental Science** textbook as the evaluation book.
 
 | Strategy | Faithfulness | Answer Relevancy | Context Precision |
@@ -89,7 +91,7 @@ A real trade-off — and **Hybrid gets the best of both**: it keeps PageIndex's 
 ## 🧱 Tech at a Glance
 
 **Backend** FastAPI · LangChain/LangGraph · PostgreSQL + pgvector · PageIndex (open-source, local) · RAGAS
-**Frontend** Next.js 14 · TypeScript · Tailwind · native SSE streaming
+**Frontend** Next.js 16 · TypeScript · Tailwind · native SSE streaming
 **Models** Provider-agnostic via a model factory — OpenAI / Anthropic / Google / any OpenAI-compatible endpoint
 
 A goal-driven study system with adaptive learning, multimodal ingestion, a cumulative final test, a cross-book Super Agent, and Notion export — backed by a benchmarked dual retrieval engine.

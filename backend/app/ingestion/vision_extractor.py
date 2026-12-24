@@ -72,7 +72,7 @@ async def augment_pages_with_vision(
       - VIS-04: per-page exception isolation (logs warning, continues)
 
     Args:
-        pages: List of page dicts with keys: page_number, text, has_images, word_count.
+        pages: List of page dicts with keys: page_number, text, has_images.
                Mutates text field in-place for augmented pages.
         file_path: Absolute path to the PDF file on disk.
 

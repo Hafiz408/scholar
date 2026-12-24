@@ -1,4 +1,5 @@
 import type {
+  ChatMessage,
   KnowledgeSource,
   StudyPlan,
   StudySession,
@@ -38,11 +39,6 @@ export interface QuizSubmissionRequest {
   answers: Record<string, number> // question_id -> selected_index (0-3)
 }
 
-export interface IngestionStatus {
-  source_id: string
-  status: string
-}
-
 // ─── Error handling ───────────────────────────────────────────────────────────
 
 /**
@@ -74,6 +70,47 @@ export class ApiError extends Error {
     this.method = method
     this.path = path
   }
+}
+
+/**
+ * Load a conversation. If its last answer is still being written, for example because the
+ * student left the page, show it as pending and check again until it arrives.
+ * Returns a cancel function.
+ */
+export function followConversation(
+  load: () => Promise<ChatMessage[]>,
+  show: (messages: ChatMessage[], pending: boolean) => void,
+  onError: () => void
+): () => void {
+  let cancelled = false
+  async function check(attempt: number) {
+    try {
+      const messages = await load()
+      if (cancelled) return
+      const pending = messages.at(-1)?.role === 'user' && attempt < 30
+      show(messages, pending)
+      if (pending) setTimeout(() => !cancelled && check(attempt + 1), 2000)
+    } catch {
+      if (cancelled) return
+      if (attempt && attempt < 30) setTimeout(() => !cancelled && check(attempt + 1), 2000)
+      else onError()
+    }
+  }
+  check(0)
+  return () => {
+    cancelled = true
+  }
+}
+
+/** The messages without the empty bubble that stands for an answer still being written. */
+export const withoutPending = (messages: ChatMessage[]) =>
+  messages.at(-1)?.role === 'assistant' && !messages.at(-1)?.content ? messages.slice(0, -1) : messages
+
+/** What to show the user for a failed call: the server's own message, or something plain. */
+export function errorMessage(err: unknown): string {
+  if (err instanceof ApiError && err.status === 0) return "Can't reach Scholar. Check that it is running, then try again."
+  if (err instanceof ApiError && err.detail && (err.status < 500 || err.status === 502)) return err.detail
+  return 'Something went wrong. Please try again.'
 }
 
 /**
@@ -186,35 +223,8 @@ export async function uploadSource(
   })
 }
 
-export async function getSourceStatus(sourceId: string): Promise<IngestionStatus> {
-  return request<IngestionStatus>(`/knowledge/${sourceId}/status`)
-}
-
 export async function deleteSource(sourceId: string): Promise<void> {
-  // Accept 204 as success; 404 is also treated as success (already deleted)
-  let res: Response
-  try {
-    res = await fetch(`${API_BASE}/knowledge/${sourceId}`, { method: 'DELETE' })
-  } catch (err) {
-    logger.error(`[api] DELETE /knowledge/${sourceId} — network error`, err)
-    throw new ApiError({
-      status: 0,
-      detail: err instanceof Error ? err.message : 'network request failed',
-      method: 'DELETE',
-      path: `/knowledge/${sourceId}`,
-    })
-  }
-
-  if (res.ok || res.status === 204 || res.status === 404) return
-
-  const detail = await extractDetail(res)
-  logger.error(`[api] DELETE /knowledge/${sourceId} — ${res.status}`, detail)
-  throw new ApiError({
-    status: res.status,
-    detail,
-    method: 'DELETE',
-    path: `/knowledge/${sourceId}`,
-  })
+  return request<void>(`/knowledge/${sourceId}`, { method: 'DELETE' })
 }
 
 // ─── Goals endpoints ─────────────────────────────────────────────────────────
@@ -225,6 +235,10 @@ export async function createGoal(data: CreateGoalRequest): Promise<CreateGoalRes
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   })
+}
+
+export async function deleteGoal(goalId: string): Promise<void> {
+  return request<void>(`/goals/${goalId}`, { method: 'DELETE' })
 }
 
 export async function getGoalPlan(goalId: string): Promise<StudyPlan> {
@@ -242,61 +256,22 @@ export async function listSuperThreads(): Promise<SuperThreadSummary[]> {
   return request<SuperThreadSummary[]>('/super/threads')
 }
 
+export async function deleteSuperThread(threadId: string): Promise<void> {
+  return request<void>(`/super/threads/${threadId}`, { method: 'DELETE' })
+}
+
 export async function getSuperThread(threadId: string): Promise<SuperThreadDetail> {
   return request<SuperThreadDetail>(`/super/threads/${threadId}`)
 }
 
 // ─── Sessions endpoints ───────────────────────────────────────────────────────
 
-/**
- * Returns the URL for the SSE session-start endpoint.
- * Used by sse.ts to construct the fetchEventSource request.
- */
-export function startSession(sessionId: string): string {
-  return `${API_BASE}/sessions/${sessionId}/start`
-}
-
 export async function getSession(sessionId: string): Promise<StudySession> {
   return request<StudySession>(`/sessions/${sessionId}`)
 }
 
-/**
- * Initiates a POST to the chat SSE endpoint and returns the raw Response.
- * sse.ts streamChat uses this to process token/citations/done events.
- * parseJson:false routes through the shared error handling but hands back the
- * untouched Response for the SSE consumer to stream.
- */
-export async function sendChatMessage(
-  sessionId: string,
-  message: string
-): Promise<Response> {
-  const path = `/sessions/${sessionId}/chat`
-  const method = 'POST'
-
-  let res: Response
-  try {
-    res = await fetch(`${API_BASE}${path}`, {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message }),
-    })
-  } catch (err) {
-    logger.error(`[api] ${method} ${path} — network error`, err)
-    throw new ApiError({
-      status: 0,
-      detail: err instanceof Error ? err.message : 'network request failed',
-      method,
-      path,
-    })
-  }
-
-  if (!res.ok) {
-    const detail = await extractDetail(res)
-    logger.error(`[api] ${method} ${path} — ${res.status}`, detail)
-    throw new ApiError({ status: res.status, detail, method, path })
-  }
-
-  return res
+export async function getSessionChat(sessionId: string): Promise<ChatMessage[]> {
+  return request<ChatMessage[]>(`/sessions/${sessionId}/chat`)
 }
 
 // ─── Quiz endpoints ───────────────────────────────────────────────────────────
@@ -339,8 +314,8 @@ export async function submitFinalTest(
 
 // ─── Notion export endpoint ───────────────────────────────────────────────────
 
-export async function exportToNotion(goalId: string): Promise<{ status: string }> {
-  return request<{ status: string }>(`/goals/${goalId}/export/notion`, { method: 'POST' })
+export async function exportToNotion(goalId: string): Promise<{ url: string }> {
+  return request<{ url: string }>(`/goals/${goalId}/export/notion`, { method: 'POST' })
 }
 
 // Re-export types used by other modules

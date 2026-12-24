@@ -1,16 +1,19 @@
 import asyncio
-import uuid
 from app.core.logging import get_logger
 
 from pydantic import BaseModel
 
-from app.core.llm_factory import get_llm
+from app.agents.note_generator import covered_elsewhere
+from app.agents.prompts import TEST_SYSTEM_PROMPT
+from app.agents.quiz_agent import write_questions
+from app.core.llm_factory import get_structured_llm
 from app.retrieval.hybrid_retriever import retrieve
+from app.retrieval.outline import session_pages
 
 logger = get_logger(__name__)
 
-MAX_TEST_QUESTIONS = 15
-QUESTIONS_PER_SESSION = 2  # target; LLM may return 1 or 2
+MAX_TEST_QUESTIONS = 20
+MAX_PARALLEL = 4  # keeps under provider concurrency limits
 
 
 class TestQuestion(BaseModel):
@@ -26,76 +29,50 @@ class TestOutput(BaseModel):
     questions: list[TestQuestion]
 
 
-_test_chain = get_llm(temperature=0.3).with_structured_output(TestOutput)
+_test_chain = get_structured_llm(TestOutput, temperature=0.3)
 
 
-async def generate_test(
-    sessions: list[dict],       # list of {session_number, topic} dicts
-    source_ids: list[str],
+async def _session_questions(
+    session: dict, count: int, source_ids: list[str], other_topics: list[str]
 ) -> list[TestQuestion]:
-    """Generate 1-2 MCQ questions per session, capped at MAX_TEST_QUESTIONS total.
-
-    Each session gets its own LLM call with retrieved context — avoids
-    single large prompt that may exceed context limits for many sessions.
-    """
-    all_questions: list[TestQuestion] = []
-
-    for session in sessions:
-        if len(all_questions) >= MAX_TEST_QUESTIONS:
-            break
-
-        session_number = session["session_number"]
-        topic = session["topic"]
-
-        # Retrieve top-3 context chunks for this session's topic
-        try:
-            retrieval_result = await retrieve(
-                query=topic,
-                source_ids=source_ids,
-                top_k=3,
-            )
-            context_str = "\n\n".join(c.content for c in retrieval_result.chunks)
-        except Exception:
-            logger.warning(
-                "Retrieval failed for session %d topic '%s' — skipping",
-                session_number,
-                topic,
-            )
-            continue
-
-        # Build prompt requesting 1-2 questions for this session
-        remaining = MAX_TEST_QUESTIONS - len(all_questions)
-        questions_to_generate = min(QUESTIONS_PER_SESSION, remaining)
-
+    """Generate questions for one session; fewer, or none, if generation fails."""
+    try:
+        context = "\n\n".join(p["text"] for p in await session_pages(session.get("pages")))
+        if not context:
+            retrieval = await retrieve(query=session["topic"], source_ids=source_ids, top_k=4)
+            context = "\n\n".join(c.content for c in retrieval.chunks)[:8000]
         messages = [
-            {
-                "role": "system",
-                "content": (
-                    "You are a study test generator. Generate exactly "
-                    f"{questions_to_generate} multiple-choice question(s) "
-                    "grounded ONLY in the provided context. "
-                    "Each question must have exactly 4 options (options list length = 4). "
-                    f"Set session_number={session_number} on every question you generate."
-                ),
-            },
+            {"role": "system", "content": TEST_SYSTEM_PROMPT.format(count=count + 2)},
             {
                 "role": "user",
-                "content": (
-                    f"Session topic: {topic}\n\n"
-                    f"Context:\n{context_str[:3000]}"
-                ),
+                "content": f"Session topic: {session['topic']}\n\n{covered_elsewhere(other_topics)}Context:\n{context}",
             },
         ]
+        questions = await write_questions(_test_chain, messages, context, count)
+    except Exception:
+        logger.exception("Test questions failed for session %d", session["session_number"])
+        return []
+    for q in questions:
+        q.session_number = session["session_number"]
+    return questions
 
-        result = await asyncio.to_thread(_test_chain.invoke, messages)
 
-        # Always assign a fresh unique ID — the LLM tends to reuse "q1"/"q2" across
-        # sessions, which would collide when questions are aggregated into one test
-        # (breaking React keys and answer submission, which is keyed by question id).
-        for q in result.questions:
-            q.id = str(uuid.uuid4())
-            q.session_number = session_number  # enforce tagging regardless of LLM output
+async def generate_test(sessions: list[dict], source_ids: list[str]) -> list[TestQuestion]:
+    """Generate a test covering every session: two questions each, or one on longer plans.
 
-        all_questions.extend(result.questions)
+    ``sessions`` holds {"session_number", "topic", "pages"} dicts. Plans with more sessions than
+    MAX_TEST_QUESTIONS are sampled evenly.
+    """
+    if len(sessions) > MAX_TEST_QUESTIONS:
+        step = len(sessions) / MAX_TEST_QUESTIONS
+        sessions = [sessions[int(i * step)] for i in range(MAX_TEST_QUESTIONS)]
+    count = 2 if len(sessions) * 2 <= MAX_TEST_QUESTIONS else 1
+    slots = asyncio.Semaphore(MAX_PARALLEL)
 
-    return all_questions[:MAX_TEST_QUESTIONS]
+    async def limited(session: dict) -> list[TestQuestion]:
+        async with slots:
+            others = [s["topic"] for s in sessions if s is not session]
+            return await _session_questions(session, count, source_ids, others)
+
+    results = await asyncio.gather(*(limited(s) for s in sessions))
+    return [q for questions in results for q in questions]

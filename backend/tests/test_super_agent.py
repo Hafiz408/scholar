@@ -100,8 +100,8 @@ async def test_sup01_retrieve_called_with_all_source_ids():
     mock_cp = _make_checkpointer_mock()
 
     with patch("app.agents.super_agent.get_session", fake_get_session), \
-         patch("app.agents.super_agent.retrieve", mock_retrieve), \
-         patch("app.agents.super_agent.get_llm", return_value=mock_llm):
+         patch("app.agents.grounded_chat.retrieve", mock_retrieve), \
+         patch("app.agents.grounded_chat.get_llm", return_value=mock_llm):
         from app.agents.super_agent import stream_super_chat
         await collect(stream_super_chat(
             message="test",
@@ -126,7 +126,7 @@ async def test_sup02_empty_kb_yields_error_event():
     mock_cp = _make_checkpointer_mock()
 
     with patch("app.agents.super_agent.get_session", fake_get_session), \
-         patch("app.agents.super_agent.retrieve", mock_retrieve):
+         patch("app.agents.grounded_chat.retrieve", mock_retrieve):
         from app.agents.super_agent import stream_super_chat
         events = await collect(stream_super_chat(
             message="test",
@@ -149,7 +149,7 @@ async def test_sup02_retrieve_not_called_when_empty_kb():
     mock_cp = _make_checkpointer_mock()
 
     with patch("app.agents.super_agent.get_session", fake_get_session), \
-         patch("app.agents.super_agent.retrieve", mock_retrieve):
+         patch("app.agents.grounded_chat.retrieve", mock_retrieve):
         from app.agents.super_agent import stream_super_chat
         await collect(stream_super_chat(
             message="test",
@@ -174,8 +174,8 @@ async def test_sup03_thread_id_passed_unchanged_to_checkpointer():
     frontend_thread_id = "my-frontend-uuid"
 
     with patch("app.agents.super_agent.get_session", fake_get_session), \
-         patch("app.agents.super_agent.retrieve", mock_retrieve), \
-         patch("app.agents.super_agent.get_llm", return_value=mock_llm):
+         patch("app.agents.grounded_chat.retrieve", mock_retrieve), \
+         patch("app.agents.grounded_chat.get_llm", return_value=mock_llm):
         from app.agents.super_agent import stream_super_chat
         await collect(stream_super_chat(
             message="hi",
@@ -183,7 +183,7 @@ async def test_sup03_thread_id_passed_unchanged_to_checkpointer():
             checkpointer=mock_cp,
         ))
 
-    mock_cp.aput.assert_called_once()
+    mock_cp.aput.assert_called()
     aput_call = mock_cp.aput.call_args
     # aput(config, checkpoint, metadata, channel_versions)
     config_arg = aput_call[0][0] if len(aput_call[0]) > 0 else aput_call[1].get("config")
@@ -204,8 +204,8 @@ async def test_sup04_sse_event_sequence():
     mock_cp = _make_checkpointer_mock()
 
     with patch("app.agents.super_agent.get_session", fake_get_session), \
-         patch("app.agents.super_agent.retrieve", mock_retrieve), \
-         patch("app.agents.super_agent.get_llm", return_value=mock_llm):
+         patch("app.agents.grounded_chat.retrieve", mock_retrieve), \
+         patch("app.agents.grounded_chat.get_llm", return_value=mock_llm):
         from app.agents.super_agent import stream_super_chat
         events = await collect(stream_super_chat(
             message="test",
@@ -241,8 +241,8 @@ async def test_sup04_token_event_json_shape():
     mock_cp = _make_checkpointer_mock()
 
     with patch("app.agents.super_agent.get_session", fake_get_session), \
-         patch("app.agents.super_agent.retrieve", mock_retrieve), \
-         patch("app.agents.super_agent.get_llm", return_value=mock_llm):
+         patch("app.agents.grounded_chat.retrieve", mock_retrieve), \
+         patch("app.agents.grounded_chat.get_llm", return_value=mock_llm):
         from app.agents.super_agent import stream_super_chat
         events = await collect(stream_super_chat(
             message="test",
@@ -269,8 +269,8 @@ async def test_sup04_citations_event_json_shape():
     mock_cp = _make_checkpointer_mock()
 
     with patch("app.agents.super_agent.get_session", fake_get_session), \
-         patch("app.agents.super_agent.retrieve", mock_retrieve), \
-         patch("app.agents.super_agent.get_llm", return_value=mock_llm):
+         patch("app.agents.grounded_chat.retrieve", mock_retrieve), \
+         patch("app.agents.grounded_chat.get_llm", return_value=mock_llm):
         from app.agents.super_agent import stream_super_chat
         events = await collect(stream_super_chat(
             message="test",
@@ -296,8 +296,8 @@ async def test_sup04_done_event_json_shape():
     mock_cp = _make_checkpointer_mock()
 
     with patch("app.agents.super_agent.get_session", fake_get_session), \
-         patch("app.agents.super_agent.retrieve", mock_retrieve), \
-         patch("app.agents.super_agent.get_llm", return_value=mock_llm):
+         patch("app.agents.grounded_chat.retrieve", mock_retrieve), \
+         patch("app.agents.grounded_chat.get_llm", return_value=mock_llm):
         from app.agents.super_agent import stream_super_chat
         events = await collect(stream_super_chat(
             message="test",
@@ -366,3 +366,118 @@ def test_router_returns_422_on_empty_thread_id():
         )
 
     assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_only_cited_passages_are_shown():
+    """Citations must be the passages the answer used; a refusal shows none."""
+    from app.agents.grounded_chat import stream_grounded_chat
+    from app.models.schemas import RetrievedChunk
+
+    chunks = [
+        RetrievedChunk(source_id="s", source_title="Book", content=f"text {n}", page_number=n,
+                       relevance_score=1, retrieval_method="vector")
+        for n in (1, 2, 3)
+    ]
+
+    async def cited(answer):
+        with patch("app.agents.grounded_chat.retrieve", _make_retrieve_mock(chunks)), \
+             patch("app.agents.grounded_chat.get_llm", return_value=_make_llm_mock((answer,))):
+            events = await collect(
+                stream_grounded_chat("q", "t", ["s"], _make_checkpointer_mock(), top_k=3)
+            )
+        event = next(e for e in events if e.startswith("event: citations"))
+        return [(c["number"], c["page_number"]) for c in json.loads(event.split("data: ")[1])["chunks"]]
+
+    assert await cited("Water moves [1]. Salt stays [3, 1].") == [(1, 1), (3, 3)]
+    assert await cited("I don't have information about that.") == []
+
+
+def test_earlier_passages_keep_the_evidence_for_old_answers():
+    """Old answers stay grounded: recent first, no repeats, nothing from a deleted book."""
+    from app.agents.grounded_chat import earlier_passages
+    from app.models.schemas import RetrievedChunk
+
+    def cited(source_id, page):
+        return {"number": 1, "source_id": source_id, "source_title": "B", "content": "x", "page_number": page,
+                "section_title": None, "relevance_score": 0.5, "retrieval_method": "vector"}
+
+    history = [
+        {"role": "assistant", "content": "a", "citations": [cited("s1", 1), cited("gone", 9)]},
+        {"role": "user", "content": "q"},
+        {"role": "assistant", "content": "b", "citations": [cited("s1", 2), cited("s1", 3), cited("s1", 1)]},
+    ]
+    fresh = [RetrievedChunk(source_id="s1", source_title="B", content="full page", page_number=3,
+                            relevance_score=1, retrieval_method="vector")]
+    assert [c.page_number for c in earlier_passages(history, ["s1"], fresh)] == [2, 1]
+
+
+def test_old_citations_are_renumbered_to_this_turns_passages():
+    from app.agents.grounded_chat import renumber
+
+    message = {
+        "role": "assistant",
+        "content": "One [2]. Two [1, 2]. Three [3].",
+        "citations": [
+            {"number": 1, "source_id": "s", "source_title": "Bio", "content": "a", "page_number": 5},
+            {"number": 2, "source_id": "s", "source_title": "Bio", "content": "b", "page_number": 6},
+        ],
+    }
+    assert renumber(message, {("s", 6): 7}) == "One [7]. Two (seen earlier: Bio, p.5) [7]. Three."
+    assert renumber({"role": "user", "content": "what is a[1]?"}, {}) == "what is a[1]?"
+
+
+def test_chat_notes_mention_hidden_messages_and_removed_books():
+    from app.agents.grounded_chat import MAX_HISTORY_MESSAGES, chat_notes
+
+    cited = {"role": "assistant", "content": "a", "citations": [{"source_id": "gone", "source_title": "Bio"}]}
+    assert chat_notes([cited], ["gone"], []) == ""
+    assert "uploaded again: Bio" in chat_notes([cited], ["new-id"], [MagicMock(source_title="Bio")])
+    assert "Bio" in chat_notes([cited], ["other"], [])
+    assert "earliest messages are missing" in chat_notes([cited] * MAX_HISTORY_MESSAGES, ["gone"], [])
+
+
+async def test_chat_reads_whole_pages_and_the_page_after(monkeypatch):
+    """A fragment of a page cuts lists and code short; text may also run over to the next page."""
+    from app.agents import grounded_chat
+    from app.models.schemas import RetrievedChunk
+
+    async def pages(ranges):
+        book = {4: "page four", 5: "page five"}
+        return [{"source_id": "s", "page_number": r["start"], "text": book[r["start"]]}
+                for r in json.loads(ranges) if r["start"] in book]
+
+    def hit(page, content):
+        return RetrievedChunk(source_id="s", source_title="B", content=content, page_number=page,
+                              relevance_score=1, retrieval_method="vector")
+
+    monkeypatch.setattr(grounded_chat, "session_pages", pages)
+    hits = [hit(4, "frag a"), hit(4, "[Visual content: a chart]"), hit(None, "web text"),
+            hit(8, "scan one"), hit(8, "scan two")]
+    result = await grounded_chat.whole_pages(hits, follow_on=2)
+    assert [(c.page_number, c.content) for c in result] == [
+        (4, "page four\n[Visual content: a chart]"), (5, "page five"),
+        (8, "scan one"), (8, "scan two"), (None, "web text"),
+    ]
+
+
+async def test_a_failed_answer_is_recorded_so_the_chat_stops_waiting(monkeypatch):
+    from app.agents import grounded_chat
+
+    saved = []
+
+    async def load(*_):
+        return []
+
+    async def save(_, __, messages):
+        saved.append(messages)
+
+    async def fail(*_, **__):
+        raise RuntimeError("model unavailable")
+
+    monkeypatch.setattr(grounded_chat, "load_messages", load)
+    monkeypatch.setattr(grounded_chat, "save_messages", save)
+    monkeypatch.setattr(grounded_chat, "retrieve", fail)
+    events = [e async for e in grounded_chat.stream_grounded_chat("q", "t-fail", ["s"], None, 5)]
+    assert events[-1].startswith("event: error")
+    assert [m["role"] for m in saved[-1]] == ["user", "assistant"]

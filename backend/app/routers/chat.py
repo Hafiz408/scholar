@@ -6,13 +6,21 @@ from sqlalchemy import select
 
 from app.core.database import get_session
 from app.models.db_models import StudySession, StudyGoal
-from app.agents.session_chat import stream_chat
+from app.agents.grounded_chat import load_messages, stream_grounded_chat
+from app.agents.session_chat import session_thread_id
+from app.models.schemas import ThreadMessage
 
 router = APIRouter(prefix="/sessions", tags=["chat"])
 
 
 class ChatMessageRequest(BaseModel):
     message: str
+
+
+@router.get("/{session_id}/chat", response_model=list[ThreadMessage])
+async def get_session_chat(session_id: str, request: Request):
+    """Return the saved chat of a session."""
+    return await load_messages(request.app.state.checkpointer, session_thread_id(session_id))
 
 
 @router.post("/{session_id}/chat")
@@ -34,19 +42,13 @@ async def chat_in_session(
     if result is None:
         raise HTTPException(status_code=404, detail="Session not found")
 
-    sess_obj, goal_obj = result
-
-    goal_id = sess_obj.goal_id
+    _, goal_obj = result
     source_ids = json.loads(goal_obj.knowledge_source_ids or "[]")
     checkpointer = request.app.state.checkpointer
 
     async def event_generator():
-        async for event in stream_chat(
-            session_id=session_id,
-            goal_id=goal_id,
-            message=body.message,
-            source_ids=source_ids,
-            checkpointer=checkpointer,
+        async for event in stream_grounded_chat(
+            body.message, session_thread_id(session_id), source_ids, checkpointer, top_k=5
         ):
             if await request.is_disconnected():
                 break

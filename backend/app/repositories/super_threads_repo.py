@@ -5,7 +5,7 @@ the lightweight metadata needed to list and label threads.
 """
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import delete, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core.database import get_session
@@ -66,13 +66,18 @@ async def list_threads() -> list[dict]:
     return [to_dict(r) for r in rows]
 
 
-async def thread_exists(thread_id: str) -> bool:
+async def delete_thread(thread_id: str) -> bool:
+    """Delete a thread and its saved messages; False if there was no such thread."""
     async with get_session() as session:
-        result = (
-            await session.execute(
-                select(SuperThread.thread_id).where(
-                    SuperThread.thread_id == thread_id
-                )
-            )
-        ).scalar_one_or_none()
-    return result is not None
+        result = await session.execute(delete(SuperThread).where(SuperThread.thread_id == thread_id))
+        await delete_saved_messages(session, [thread_id])
+        await session.commit()
+    return result.rowcount > 0
+
+
+async def delete_saved_messages(session, thread_ids: list[str]) -> None:
+    """Remove conversations from the LangGraph checkpointer's tables."""
+    for table in ("checkpoint_writes", "checkpoint_blobs", "checkpoints"):
+        await session.execute(
+            text(f"DELETE FROM {table} WHERE thread_id = ANY(:ids)"), {"ids": thread_ids}
+        )

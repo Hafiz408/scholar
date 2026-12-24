@@ -7,7 +7,6 @@ Returns a list of RetrievedChunk sorted by similarity (highest first).
 Returns [] on empty source_ids or any failure.
 """
 import asyncio
-from app.core.logging import get_logger
 
 import numpy as np
 import psycopg2
@@ -17,20 +16,42 @@ from openai import OpenAI
 from app.config import settings
 from app.models.schemas import RetrievedChunk
 
-logger = get_logger(__name__)
-
-# SQL for cosine similarity search with source_id filter.
-# The query embedding is passed TWICE:
-#   - once for the 1 - (embedding <=> %s) score expression
-#   - once for the ORDER BY embedding <=> %s clause
-# Passing a plain list raises ProgrammingError — pgvector adapter requires numpy.ndarray.
+# The closest passages overall, plus the best two of each book so that a question spanning
+# several books isn't answered from only one.
+# ponytail: exact scan, fine to ~100k chunks; add an HNSW index and drop the window if slower
 _VECTOR_SEARCH_SQL = """
-    SELECT source_id, source_title, content, page_number,
-           1 - (embedding <=> %s) AS cosine_similarity
-    FROM knowledge_chunks
-    WHERE source_id = ANY(%s)
-    ORDER BY embedding <=> %s
+    SELECT source_id, source_title, content, page_number, 1 - distance
+    FROM (
+        SELECT *, row_number() OVER (ORDER BY distance) AS overall,
+               row_number() OVER (PARTITION BY source_id ORDER BY distance) AS in_book
+        FROM (
+            SELECT source_id, source_title, content, page_number,
+                   embedding <=> %s AS distance
+            FROM knowledge_chunks WHERE source_id = ANY(%s)
+        ) scored
+    ) ranked
+    WHERE overall <= %s OR in_book <= 2
+    ORDER BY distance
     LIMIT %s
+"""
+
+# Passages sharing the question's rarest words. Embeddings blur names and technical terms,
+# but a word (or combination of words) found in only a few passages is strong evidence.
+# Dots become spaces, or Postgres would index a name like Heap.replace as one word.
+_KEYWORD_SQL = """
+    WITH chunks AS (
+        SELECT source_id, source_title, content, page_number,
+               to_tsvector('english', replace(content, '.', ' ')) AS words,
+               embedding <=> %s AS distance
+        FROM knowledge_chunks WHERE source_id = ANY(%s)
+    ), hits AS (
+        SELECT term, chunks.*, count(*) OVER (PARTITION BY term) AS uses
+        FROM unnest(tsvector_to_array(to_tsvector('english', replace(%s, '.', ' ')))) AS term
+        JOIN chunks ON words @@ quote_literal(term)::tsquery
+    )
+    SELECT source_id, source_title, content, page_number, 0.9
+    FROM hits GROUP BY source_id, source_title, content, page_number, distance
+    ORDER BY sum(1.0 / uses) DESC, distance LIMIT 8
 """
 
 
@@ -59,44 +80,33 @@ def embed_query(query: str) -> list:
     return resp.data[0].embedding
 
 
-def _vector_search_sync(
-    query_embedding: list,
-    source_ids: list,
-    top_k: int,
-) -> list:
-    """Synchronous pgvector cosine similarity search.  Runs in asyncio.to_thread.
-
-    Args:
-        query_embedding: List of floats from embed_query.
-        source_ids: List of source UUID strings to filter results.
-        top_k: Maximum number of results to return.
-
-    Returns:
-        List of tuples: (source_id, source_title, content, page_number, cosine_similarity).
-    """
-    embedding_array = np.array(query_embedding)
+def _vector_search_sync(keywords: str, query_embedding: list, source_ids: list, top_k: int) -> list:
+    """Return (source_id, source_title, content, page_number, score) rows, best first."""
     conn = psycopg2.connect(settings.database_url)
     register_vector(conn)
     try:
         with conn.cursor() as cur:
+            vector = np.array(query_embedding)
+            cur.execute(_KEYWORD_SQL, (vector, source_ids, keywords))
+            rows = cur.fetchall()
             cur.execute(
-                _VECTOR_SEARCH_SQL,
-                (
-                    embedding_array,   # for 1 - (embedding <=> %s) score
-                    source_ids,        # for ANY(%s) filter
-                    embedding_array,   # for ORDER BY embedding <=> %s
-                    top_k,
-                ),
+                _VECTOR_SEARCH_SQL, (vector, source_ids, top_k, top_k + 8)
             )
-            return cur.fetchall()
+            rows += cur.fetchall()
     finally:
         conn.close()
+    # Keep the first of any passage found both ways.
+    first: dict[tuple, tuple] = {}
+    for r in rows:
+        first.setdefault((r[0], r[3], r[2]), r)
+    return list(first.values())
 
 
 async def vector_search(
     query: str,
     source_ids: list,
     top_k: int = 5,
+    keywords: str = "",
 ) -> list:
     """Embed query and run cosine similarity search against knowledge_chunks.
 
@@ -112,25 +122,24 @@ async def vector_search(
 
     Returns:
         List of RetrievedChunk sorted by cosine similarity (highest first).
-        Returns [] if source_ids is empty or on any error.
+        Returns [] if source_ids is empty. Errors are raised: an outage must not look like
+        "nothing found".
     """
     if not source_ids:
         return []
 
-    try:
-        query_embedding = await asyncio.to_thread(embed_query, query)
-        rows = await asyncio.to_thread(_vector_search_sync, query_embedding, source_ids, top_k)
-        return [
-            RetrievedChunk(
-                source_id=row[0],
-                source_title=row[1],
-                content=row[2],
-                page_number=row[3],
-                relevance_score=float(row[4]),
-                retrieval_method="vector",
-            )
-            for row in rows
-        ]
-    except Exception:
-        logger.exception("vector_search failed for source_ids=%s", source_ids)
-        return []
+    query_embedding = await asyncio.to_thread(embed_query, query)
+    rows = await asyncio.to_thread(
+        _vector_search_sync, keywords or query, query_embedding, source_ids, top_k
+    )
+    return [
+        RetrievedChunk(
+            source_id=row[0],
+            source_title=row[1],
+            content=row[2],
+            page_number=row[3],
+            relevance_score=float(row[4]),
+            retrieval_method="vector",
+        )
+        for row in rows
+    ]

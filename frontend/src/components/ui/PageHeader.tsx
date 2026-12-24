@@ -26,7 +26,8 @@ export default function PageHeader({
   actions,
 }: PageHeaderProps) {
   return (
-    <header className="mb-8">
+    <header className="mb-6 md:mb-8">
+      <title>{`${title} · Scholar`}</title>
       {breadcrumbs && breadcrumbs.length > 0 && (
         <nav aria-label="Breadcrumb" className="mb-3">
           <ol className="flex flex-wrap items-center gap-1.5 text-sm text-ink-muted">
@@ -37,7 +38,7 @@ export default function PageHeader({
                   {crumb.href && !last ? (
                     <Link
                       href={crumb.href}
-                      className="transition-colors hover:text-primary-700"
+                      className="py-0.5 transition-colors hover:text-primary-700"
                     >
                       {crumb.label}
                     </Link>
@@ -55,15 +56,15 @@ export default function PageHeader({
       )}
 
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="font-serif text-3xl font-semibold tracking-tight text-ink">
+        <div className="min-w-0">
+          <h1 className="break-words font-serif text-2xl font-semibold tracking-tight md:text-3xl text-ink">
             {title}
           </h1>
           {subtitle && (
-            <p className="mt-2 max-w-2xl text-base text-ink-muted">{subtitle}</p>
+            <p className="mt-1 max-w-2xl text-ink-muted md:mt-2">{subtitle}</p>
           )}
         </div>
-        {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
     </header>
   )

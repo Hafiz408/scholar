@@ -1,9 +1,10 @@
 import GoalForm from '@/components/GoalForm'
+import { PageHeader } from '@/components/ui'
 
 export default function NewGoalPage() {
   return (
-    <div className="p-8">
-      <h1 className="text-2xl font-bold mb-6">Create Study Goal</h1>
+    <div className="page max-w-2xl">
+      <PageHeader title="New study goal" breadcrumbs={[{ label: 'Goals', href: '/goals' }, { label: 'New' }]} />
       <GoalForm />
     </div>
   )

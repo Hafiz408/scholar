@@ -2,6 +2,8 @@
 
 import Link from 'next/link'
 import { useGoals } from '@/lib/hooks'
+import { errorMessage } from '@/lib/api'
+import ErrorState from '@/components/ui/ErrorState'
 import Skeleton from '@/components/ui/Skeleton'
 import GoalCard from './GoalCard'
 
@@ -12,7 +14,7 @@ const MAX_VISIBLE = 4
  * Skeleton loading states and a graceful empty state.
  */
 export default function ActiveGoals() {
-  const { data, isLoading, error } = useGoals()
+  const { data, isLoading, error, mutate } = useGoals()
 
   const activeGoals = data
     ? data.filter((g) => g.status !== 'complete').slice(0, MAX_VISIBLE)
@@ -38,11 +40,7 @@ export default function ActiveGoals() {
       </div>
 
       {/* Error state */}
-      {error && (
-        <p className="text-sm text-danger-600">
-          Could not load goals. Please try refreshing the page.
-        </p>
-      )}
+      {error && <ErrorState message={errorMessage(error)} onRetry={() => mutate()} />}
 
       {/* Loading skeletons */}
       {isLoading && !error && (
@@ -72,15 +70,23 @@ export default function ActiveGoals() {
         </div>
       )}
 
+      {data?.some((g) => g.status === 'complete') && (
+        <p className="mt-4 text-sm text-ink-muted">
+          <Link href="/goals" className="font-medium text-primary-700 underline">
+            {data.filter((g) => g.status === 'complete').length} completed
+          </Link>
+        </p>
+      )}
+
       {/* Empty state — no active goals */}
       {!isLoading && !error && data && activeGoals.length === 0 && (
         <p className="text-sm text-ink-muted">
-          No active goals yet.{' '}
+          {data.length > 0 ? 'You have finished all your goals. Well done!' : 'No active goals yet.'}{' '}
           <Link
             href="/goals/new"
             className="font-medium text-primary-600 underline-offset-2 hover:underline"
           >
-            Create your first goal →
+            {data.length > 0 ? 'Start another →' : 'Create your first goal →'}
           </Link>
         </p>
       )}

@@ -6,8 +6,11 @@ from typing import Literal
 from sqlalchemy import select
 
 from app.core.database import get_session
-from app.core.llm_factory import get_llm
+from app.core.logging import get_logger
+from app.core.llm_factory import get_structured_llm
 from app.models.db_models import KnowledgeSource
+
+logger = get_logger(__name__)
 
 
 class RouterDecision(BaseModel):
@@ -23,9 +26,17 @@ class RouterDecision(BaseModel):
             "e.g. 'What does chapter 2 say about mitosis and how does it relate to meiosis?'"
         )
     )
+    key_terms: list[str] = Field(
+        default_factory=list,  # OpenAI's strict schemas may refuse a "default"
+        description=(
+            "The words to look up in the book's index to answer this: names, technical terms, "
+            "identifiers and code, spelled exactly as in the query. Leave out request words such "
+            "as show, exact, code, function, explain, page, chapter or book."
+        ),
+    )
 
 
-_router_chain = get_llm(temperature=0).with_structured_output(RouterDecision)
+_router_chain = get_structured_llm(RouterDecision, temperature=0)
 
 
 async def _get_pageindex_doc_ids(source_ids: list[str]) -> list[str]:
@@ -45,27 +56,27 @@ async def _get_pageindex_doc_ids(source_ids: list[str]) -> list[str]:
     return [row["pageindex_doc_id"] for row in rows]
 
 
-async def classify_query(query: str, source_ids: list[str]) -> str:
+async def classify_query(query: str, source_ids: list[str]) -> RouterDecision:
     """Classify a query into a retrieval strategy.
 
-    RETR-02: If no sources have a pageindex_doc_id, returns 'vector' immediately
-    without making any LLM call. Otherwise calls the configured LLM with structured
-    output to classify into pageindex / vector / hybrid.
+    Sources without a PageIndex outline can only use 'vector'.
 
     Args:
         query: The user's natural-language query.
         source_ids: List of knowledge source IDs to consider.
 
     Returns:
-        One of 'pageindex', 'vector', or 'hybrid'.
+        The strategy, and the query's key terms for keyword search.
     """
-    pageindex_doc_ids = await _get_pageindex_doc_ids(source_ids)
-
-    if not pageindex_doc_ids:
-        return "vector"
-
-    decision = await asyncio.to_thread(
-        _router_chain.invoke,
-        [{"role": "user", "content": f"Classify this query: {query}"}],
-    )
-    return decision.strategy
+    try:
+        decision = await asyncio.to_thread(
+            _router_chain.invoke,
+            [{"role": "user", "content": f"Classify this query: {query}"}],
+        )
+    except Exception:
+        # Search still works without the model's advice.
+        logger.exception("Query classification failed")
+        return RouterDecision(strategy="vector")
+    if not await _get_pageindex_doc_ids(source_ids):
+        decision.strategy = "vector"  # no outline to navigate yet; the key terms still help
+    return decision

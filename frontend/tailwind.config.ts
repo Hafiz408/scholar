@@ -1,3 +1,4 @@
+import typography from "@tailwindcss/typography";
 import type { Config } from "tailwindcss";
 
 /**
@@ -41,7 +42,7 @@ const config: Config = {
         ink: {
           DEFAULT: "#1c1a17", // headings / primary text
           soft: "#4a463f", // body text
-          muted: "#8a857b", // secondary / captions
+          muted: "#6f6a61", // secondary / captions
         },
         // Semantic status colors.
         success: {
@@ -87,6 +88,6 @@ const config: Config = {
       },
     },
   },
-  plugins: [],
+  plugins: [typography],
 };
 export default config;

@@ -1,22 +1,20 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { getSession } from '@/lib/api'
+import { useCallback, useEffect, useState } from 'react'
+import { useParams } from 'next/navigation'
+import { focusSoon } from '@/lib/focus'
+import { errorMessage, getSession } from '@/lib/api'
 import type { StudySession } from '@/types'
 import SessionNotes from '@/components/SessionNotes'
 import ChatPanel from '@/components/ChatPanel'
 import QuizPanel from '@/components/QuizPanel'
 import AdaptiveAlert from '@/components/AdaptiveAlert'
-import NotionExportButton from '@/components/NotionExportButton'
 import PageHeader from '@/components/ui/PageHeader'
 import Card from '@/components/ui/Card'
 import Button from '@/components/ui/Button'
 import Badge from '@/components/ui/Badge'
+import ErrorState from '@/components/ui/ErrorState'
 import Skeleton from '@/components/ui/Skeleton'
-
-interface PageProps {
-  params: { sessionId: string }
-}
 
 type Mode = 'study' | 'quiz'
 
@@ -26,35 +24,32 @@ const STATUS_TONE = {
   complete: 'success',
 } as const
 
-export default function StudySessionPage({ params }: PageProps) {
-  const sessionId = params.sessionId
+export default function StudySessionPage() {
+  const { sessionId } = useParams<{ sessionId: string }>()
   const [session, setSession] = useState<StudySession | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [mode, setMode] = useState<Mode>('study')
+  // Small screens show one pane at a time.
+  const [pane, setPane] = useState<'notes' | 'chat'>('notes')
   // undefined = not triggered, null = triggered with no session data
   const [followupSession, setFollowupSession] = useState<StudySession | null | undefined>(undefined)
 
-  useEffect(() => {
+  const refresh = useCallback(() => {
     getSession(sessionId)
-      .then((data) => setSession(data))
-      .catch((err) => setLoadError(err.message ?? 'Failed to load session'))
+      .then((loaded) => {
+        setSession(loaded)
+        setLoadError(null)
+      })
+      .catch((err) => setLoadError(errorMessage(err)))
   }, [sessionId])
+  useEffect(refresh, [refresh])
 
   // ── Error state ──────────────────────────────────────────────────────────────
   if (loadError) {
     return (
-      <div className="mx-auto max-w-3xl px-6 py-12">
-        <PageHeader
-          title="Study Session"
-          breadcrumbs={[
-            { label: 'Goals', href: '/goals' },
-            { label: 'Study plan' },
-            { label: 'Session' },
-          ]}
-        />
-        <Card className="border-danger-500/30 bg-danger-50">
-          <p className="text-sm font-medium text-danger-600">{loadError}</p>
-        </Card>
+      <div className="page max-w-3xl">
+        <PageHeader title="Study session" />
+        <ErrorState message={loadError} onRetry={refresh} back={{ href: '/goals', label: 'All goals' }} />
       </div>
     )
   }
@@ -96,13 +91,14 @@ export default function StudySessionPage({ params }: PageProps) {
   }
 
   // ── Derived values ───────────────────────────────────────────────────────────
-  const statusTone = STATUS_TONE[session.status] ?? 'neutral'
+  const needsReview = session.status === 'complete' && (session.quiz_score ?? 1) < 0.65
+  const statusTone = needsReview ? 'warning' : STATUS_TONE[session.status] ?? 'neutral'
   const statusLabel =
     session.status === 'in_progress'
       ? 'In progress'
       : session.status === 'complete'
-      ? 'Complete'
-      : 'Pending'
+      ? needsReview ? 'Needs review' : 'Complete'
+      : 'New'
 
   const quizScoreLabel =
     session.quiz_score !== undefined && session.quiz_score !== null
@@ -116,35 +112,40 @@ export default function StudySessionPage({ params }: PageProps) {
         <Button
           variant="primary"
           size="sm"
-          onClick={() => setMode('quiz')}
+          id="take-quiz"
+          onClick={() => {
+            setMode('quiz')
+            focusSoon('back-to-session')
+          }}
+          disabled={!session.notes_markdown}
+          title={session.notes_markdown ? undefined : 'Available once your notes are ready'}
         >
-          Start Quiz
+          {session.status === 'complete' ? 'Retake quiz' : 'Take quiz'}
         </Button>
       )}
-      <NotionExportButton goalId={session.goal_id} />
     </>
   )
 
   // ── Shared page wrapper ──────────────────────────────────────────────────────
   return (
-    <div className="flex h-full flex-col overflow-hidden">
+    // The minimum height lets short screens, such as a phone on its side, scroll the page.
+    <div className="flex h-full min-h-[34rem] flex-col">
       {/* ── Scrollable header + content area ──────────────────────────────── */}
-      <div className="flex h-full flex-col overflow-hidden px-6 pt-6">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 pt-4 md:px-6 md:pt-6">
         {/* Header */}
         <div className="shrink-0">
           <PageHeader
             title={session.title}
-            subtitle={session.topic}
             breadcrumbs={[
               { label: 'Goals', href: '/goals' },
               { label: 'Study plan', href: `/goals/${session.goal_id}` },
-              { label: `Session ${session.session_number}` },
+              { label: `${session.followup_for ? 'Practice for session' : 'Session'} ${session.session_number}` },
             ]}
             actions={
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone={statusTone}>{statusLabel}</Badge>
                 {quizScoreLabel && (
-                  <Badge tone={session.quiz_score! >= 0.7 ? 'success' : 'warning'}>
+                  <Badge tone={session.quiz_score! >= 0.65 ? 'success' : 'warning'}>
                     {quizScoreLabel}
                   </Badge>
                 )}
@@ -166,13 +167,29 @@ export default function StudySessionPage({ params }: PageProps) {
 
         {/* ── STUDY MODE: two-pane split ─────────────────────────────────── */}
         {mode === 'study' && (
-          <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 pb-6 lg:grid-cols-2">
+          <div className="mb-3 grid shrink-0 grid-cols-2 gap-1 rounded-xl bg-surface-ring/50 p-1 lg:hidden">
+            {(['notes', 'chat'] as const).map((p) => (
+              <button
+                key={p}
+                type="button"
+                aria-pressed={pane === p}
+                onClick={() => setPane(p)}
+                className={`rounded-lg py-2 text-sm font-medium ${pane === p ? 'bg-surface-card text-ink shadow-soft' : 'text-ink-soft'}`}
+              >
+                {p === 'notes' ? 'Notes' : 'Ask Scholar'}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Hidden rather than unmounted, so chat and quiz answers survive switching */}
+          <div className={mode === 'study' ? 'grid min-h-0 flex-1 grid-cols-1 gap-4 pb-6 lg:grid-cols-2' : 'hidden'}>
             {/* Left pane — Notes */}
-            <Card className="flex min-h-0 flex-col overflow-hidden p-0">
+            <Card className={`flex min-h-0 flex-col overflow-hidden p-0 ${pane === 'notes' ? '' : 'max-lg:hidden'}`}>
               {/* Pane header */}
-              <div className="flex shrink-0 items-center justify-between border-b border-surface-border px-5 py-3">
+              <div className="flex shrink-0 items-center justify-between border-b border-surface-border px-5 py-3 max-lg:hidden">
                 <h2 className="font-serif text-base font-semibold text-ink">
-                  Session Notes
+                  Notes
                 </h2>
                 {session.estimated_minutes && (
                   <span className="text-xs text-ink-muted">
@@ -181,18 +198,19 @@ export default function StudySessionPage({ params }: PageProps) {
                 )}
               </div>
               {/* Scrollable notes body */}
-              <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+              <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4" tabIndex={0} role="region" aria-label="Session notes">
                 <SessionNotes
                   sessionId={sessionId}
                   initialNotes={session.notes_markdown ?? null}
+                  onReady={refresh}
                 />
               </div>
             </Card>
 
             {/* Right pane — Chat */}
-            <Card className="flex min-h-0 flex-col overflow-hidden p-0">
+            <Card className={`flex min-h-0 flex-col overflow-hidden p-0 ${pane === 'chat' ? '' : 'max-lg:hidden'}`}>
               {/* Pane header */}
-              <div className="flex shrink-0 items-center border-b border-surface-border px-5 py-3">
+              <div className="flex shrink-0 items-center border-b border-surface-border px-5 py-3 max-lg:hidden">
                 <h2 className="font-serif text-base font-semibold text-ink">
                   Ask Scholar
                 </h2>
@@ -203,17 +221,19 @@ export default function StudySessionPage({ params }: PageProps) {
               </div>
             </Card>
           </div>
-        )}
 
         {/* ── QUIZ MODE: full-width takeover ─────────────────────────────── */}
-        {mode === 'quiz' && (
-          <div className="flex min-h-0 flex-1 flex-col pb-6">
+          <div className={mode === 'quiz' ? 'flex min-h-0 flex-1 flex-col pb-6' : 'hidden'}>
             {/* Back affordance */}
             <div className="mb-4 shrink-0">
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setMode('study')}
+                id="back-to-session"
+                onClick={() => {
+                  setMode('study')
+                  focusSoon('take-quiz')
+                }}
                 className="gap-1.5"
               >
                 <svg
@@ -234,19 +254,16 @@ export default function StudySessionPage({ params }: PageProps) {
             </div>
 
             {/* Quiz card — full width, scrollable */}
-            <Card className="min-h-0 flex-1 overflow-y-auto p-6">
+            <Card className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
               <QuizPanel
                 sessionId={sessionId}
                 goalId={session.goal_id}
-                onFollowupAdded={(s) => {
-                  setFollowupSession(s ?? null)
-                  // Return to study mode so the alert is visible
-                  setMode('study')
-                }}
+                bestScore={session.quiz_score}
+                onCompleted={refresh}
+                onFollowupAdded={(s) => setFollowupSession(s ?? null)}
               />
             </Card>
           </div>
-        )}
       </div>
     </div>
   )

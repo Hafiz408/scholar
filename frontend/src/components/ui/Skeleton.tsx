@@ -11,7 +11,7 @@ export default function Skeleton({ className = '', ...props }: SkeletonProps) {
     <div
       aria-hidden
       className={[
-        'animate-pulse rounded-md bg-surface-subtle',
+        'skeleton animate-pulse bg-surface-ring',
         className || 'h-4 w-full',
       ].join(' ')}
       {...props}

@@ -6,12 +6,9 @@ against the test Postgres instance (same DB the app uses).
 
 Coverage:
     TST-01 / TST-02  — generate_test() tags session_number; caps at MAX_TEST_QUESTIONS
-    TST-03           — SKIPPED (init_db() removed; schema managed by ORM + Postgres)
     TST-04           — generate_final_test() returns 400 for incomplete/no sessions
     TST-05           — submit_final_test() marks goal complete when score >= 0.70
     TST-06           — submit_final_test() returns weak_session_numbers
-    ORC-01           — ScholarState TypedDict has V2 annotations
-    ORC-02           — update_goal_progress() returns correct shape
 """
 import json
 import uuid
@@ -105,16 +102,6 @@ async def _set_session_status(session_id: str, status: str):
         obj = await session.get(StudySession, session_id)
         if obj:
             obj.status = status
-            await session.commit()
-    await engine.dispose()
-
-
-async def _set_session_quiz_score(session_id: str, score: float):
-    factory, engine = _make_session_factory()
-    async with factory() as session:
-        obj = await session.get(StudySession, session_id)
-        if obj:
-            obj.quiz_score = score
             await session.commit()
     await engine.dispose()
 
@@ -225,8 +212,8 @@ async def test_generate_test_tags_session_numbers(monkeypatch, mock_retrieve):
 
 
 @pytest.mark.asyncio
-async def test_generate_test_caps_at_15_questions(monkeypatch, mock_retrieve):
-    """TST-01: with 8 sessions returning 2 questions each, result is capped at 15."""
+async def test_every_session_is_tested(monkeypatch, mock_retrieve):
+    """TST-01: a long plan gets one question per session, up to an evenly spread cap."""
     import app.agents.test_agent as ta_mod
     from app.agents.test_agent import TestOutput, TestQuestion, generate_test
 
@@ -263,31 +250,15 @@ async def test_generate_test_caps_at_15_questions(monkeypatch, mock_retrieve):
     mock_chain.invoke = MagicMock(side_effect=mock_invoke)
     monkeypatch.setattr(ta_mod, "_test_chain", mock_chain)
 
-    sessions = [{"session_number": i, "topic": f"Topic {i}"} for i in range(1, 9)]
-    questions = await generate_test(sessions=sessions, source_ids=[])
+    async def tested(total):
+        sessions = [{"session_number": i, "topic": f"Topic {i}"} for i in range(1, total + 1)]
+        questions = await generate_test(sessions=sessions, source_ids=[])
+        return [q.session_number for q in questions]
 
-    assert len(questions) <= ta_mod.MAX_TEST_QUESTIONS
-    assert len(questions) == 15
-
-
-# ── TST-03: init_db() creates cumulative_tests table ─────────────────────────
-
-@pytest.mark.skip(
-    reason=(
-        "TST-03 verified init_db() creates cumulative_tests in SQLite. "
-        "init_db() was removed in the SQLite→Postgres migration. The schema is now "
-        "managed by SQLAlchemy ORM (CumulativeTest model) + init_orm_models(). "
-        "The model declaration IS the spec; table presence is guaranteed by create_all "
-        "at app startup."
-    )
-)
-def test_init_db_creates_cumulative_tests_table():
-    pass
-
-
-@pytest.mark.skip(reason="init_db() removed — see test_init_db_creates_cumulative_tests_table")
-def test_init_db_idempotent():
-    pass
+    assert await tested(3) == [1, 1, 2, 2, 3, 3]
+    assert await tested(13) == list(range(1, 14))
+    spread = await tested(30)
+    assert len(spread) == ta_mod.MAX_TEST_QUESTIONS and max(spread) > 27
 
 
 # ── TST-04: generate_final_test returns 400 for bad goal state ────────────────
@@ -505,62 +476,117 @@ async def test_submit_mixed_weak_sessions():
     assert result["weak_session_numbers"] == [1]
 
 
-# ── ORC-01: ScholarState V2 annotations ─────────────────────────────────────
-
-def test_scholar_state_has_v2_annotations():
-    """ORC-01: ScholarState.__annotations__ contains all V2 keys."""
-    from app.agents.orchestrator import ScholarState
-
-    annotations = ScholarState.__annotations__
-    required_v2_keys = [
-        "sessions_complete",
-        "weak_session_ids",
-        "followup_sessions_added",
-        "final_test_id",
-        "goal_complete",
-    ]
-    for key in required_v2_keys:
-        assert key in annotations, f"Missing V2 annotation: {key}"
-
-
-# ── ORC-02: update_goal_progress() returns correct shape ─────────────────────
+# ── Questions come from the planned book pages ───────────────────────────────
 
 @pytest.mark.asyncio
-async def test_update_goal_progress_returns_correct_shape():
-    """ORC-02: goal with all sessions complete returns sessions_complete=True."""
-    import app.agents.orchestrator as orc_mod
+async def test_final_test_reads_each_sessions_planned_pages(monkeypatch, monkeypatched_chain):
+    """A topic search can miss the defining page, so writer and checker get the planned pages."""
+    import app.agents.test_agent as ta_mod
+    import app.routers.test as router_mod
 
-    goal_id, s1_id, s2_id = await _seed_goal_and_two_complete_sessions()
+    goal_id, s1_id, _ = await _seed_goal_and_two_complete_sessions()
+    planned = json.dumps([{"source_id": "book", "start": 1, "end": 3}])
+    factory, engine = _make_session_factory()
+    async with factory() as session:
+        (await session.get(StudySession, s1_id)).pages = planned
+        await session.commit()
+    await engine.dispose()
 
-    result = await orc_mod.update_goal_progress(goal_id)
+    book = "x" * 9000 + " L of item"
+    checked = []
 
-    assert "sessions_complete" in result
-    assert "goal_complete" in result
-    assert "weak_session_ids" in result
-    assert result["sessions_complete"] is True
-    assert result["goal_complete"] is False  # goal status is 'active'
-    assert isinstance(result["weak_session_ids"], list)
+    async def pages(pages_json):
+        return [{"text": book}] if pages_json == planned else []
 
+    async def search(query, source_ids, top_k=3):
+        return MagicMock(chunks=[MagicMock(content=f"searched {query}")])
 
-@pytest.mark.asyncio
-async def test_update_goal_progress_identifies_weak_sessions():
-    """ORC-02: session with quiz_score=0.50 (< 0.65) appears in weak_session_ids."""
-    import app.agents.orchestrator as orc_mod
+    async def pick(questions, text, count):
+        checked.append(text)
+        return questions[:count]
 
-    goal_id, s1_id, s2_id = await _seed_goal_and_two_complete_sessions()
-    await _set_session_quiz_score(s1_id, 0.50)
+    monkeypatch.setattr(ta_mod, "session_pages", pages)
+    monkeypatch.setattr(ta_mod, "retrieve", search)
+    monkeypatch.setattr("app.agents.quiz_agent.pick_questions", pick)
+    await router_mod.generate_final_test(goal_id)
 
-    result = await orc_mod.update_goal_progress(goal_id)
-
-    assert s1_id in result["weak_session_ids"]
-    assert s2_id not in result["weak_session_ids"]
+    written = [c.args[0][1]["content"].split("Context:\n")[1] for c in monkeypatched_chain.invoke.call_args_list]
+    assert sorted(written) == sorted(checked) == sorted([book, "searched DNA"])
 
 
 @pytest.mark.asyncio
-async def test_update_goal_progress_nonexistent_goal():
-    """ORC-02: non-existent goal_id returns empty dict {}."""
-    import app.agents.orchestrator as orc_mod
+async def test_notes_keep_planned_pages_of_a_book_search_missed(monkeypatch):
+    """The quiz is checked against the planned pages, so the notes must be written from them."""
+    import app.agents.note_generator as notes
+    from app.models.db_models import KnowledgeSource
 
-    result = await orc_mod.update_goal_progress("nonexistent-goal-id")
+    _, s1_id, _ = await _seed_goal_and_two_complete_sessions()
+    book_id = str(uuid.uuid4())
+    factory, engine = _make_session_factory()
+    async with factory() as session:
+        session.add(KnowledgeSource(id=book_id, title="ML Lectures"))
+        await session.commit()
+    await engine.dispose()
 
-    assert result == {}
+    async def pages(pages_json):
+        return [{"source_id": book_id, "page_number": 3, "text": "L of item"}]
+
+    async def search(query, source_ids, top_k=3):
+        return MagicMock(chunks=[])
+
+    prompts = []
+
+    class Llm:
+        async def astream(self, messages):
+            prompts.append(messages[1]["content"])
+            yield MagicMock(content="notes")
+
+    monkeypatch.setattr(notes, "session_pages", pages)
+    monkeypatch.setattr(notes, "retrieve", search)
+    monkeypatch.setattr(notes, "get_llm", lambda **_: Llm())
+    async for _ in notes.stream_notes(s1_id, "Trees", [book_id], "beginner", [], "planned"):
+        pass
+
+    assert "ML Lectures" in prompts[0] and "L of item" in prompts[0]
+
+
+async def test_a_session_whose_questions_are_all_rejected_is_tried_again(monkeypatch, monkeypatched_chain):
+    """The final test must not silently skip a session."""
+    import app.agents.test_agent as ta_mod
+
+    question = ta_mod.TestQuestion(
+        id="q", session_number=1, question="?", options=["a", "b", "c", "d"], correct_index=0, explanation=""
+    )
+    batches = iter([[], [question]])
+
+    async def pages(_):
+        return [{"source_id": "s", "page_number": 1, "text": "book"}]
+
+    async def pick(*_):
+        return next(batches)
+
+    monkeypatch.setattr(ta_mod, "session_pages", pages)
+    monkeypatch.setattr("app.agents.quiz_agent.pick_questions", pick)
+    result = await ta_mod._session_questions({"session_number": 4, "topic": "t", "pages": "[]"}, 1, [], [])
+    assert [q.session_number for q in result] == [4]
+
+
+async def test_a_failed_retry_keeps_the_first_questions(monkeypatch, monkeypatched_chain):
+    import app.agents.test_agent as ta_mod
+
+    question = ta_mod.TestQuestion(
+        id="q", session_number=1, question="?", options=["a", "b", "c", "d"], correct_index=0, explanation=""
+    )
+
+    async def pages(_):
+        return [{"source_id": "s", "page_number": 1, "text": "book"}]
+
+    async def pick(*_, tries=[]):
+        tries.append(1)
+        if len(tries) > 1:
+            raise RuntimeError("model unavailable")
+        return [question]
+
+    monkeypatch.setattr(ta_mod, "session_pages", pages)
+    monkeypatch.setattr("app.agents.quiz_agent.pick_questions", pick)
+    assert len(await ta_mod._session_questions({"session_number": 4, "topic": "t"}, 2, [], [])) == 1

@@ -128,7 +128,7 @@ async def test_score_below_threshold_inserts_followup(monkeypatched_chain):
 
     assert result["followup_session_added"] is True
     assert result["followup_session"] is not None
-    assert result["followup_session"]["session_number"] == 2
+    assert result["followup_session"]["session_number"] == 1
 
 
 @pytest.mark.asyncio
@@ -162,8 +162,8 @@ async def test_null_score_no_insertion():
 # ── ADP-02: downstream session renumbering ───────────────────────────────────
 
 @pytest.mark.asyncio
-async def test_downstream_session_renumbered(monkeypatched_chain):
-    """ADP-02: session2 (session_number=2) is shifted to 3 after follow-up insertion."""
+async def test_followup_never_renumbers_the_plan(monkeypatched_chain):
+    """Planned sessions keep their numbers; the follow-up shares its original's."""
     import app.agents.adaptive_planner as ap_mod
 
     goal_id, session1_id, session2_id = await _create_test_data()
@@ -172,11 +172,10 @@ async def test_downstream_session_renumbered(monkeypatched_chain):
     result = await ap_mod.handle_quiz_failure(session1_id)
 
     assert result["followup_session_added"] is True
-    assert result["followup_session"]["session_number"] == 2
+    assert result["followup_session"]["session_number"] == 1
 
-    # Verify session2 was renumbered from 2 to 3
     num = await _get_session_number(session2_id)
-    assert num == 3
+    assert num == 2
 
 
 @pytest.mark.asyncio
@@ -246,3 +245,20 @@ async def test_manual_adapt_no_failed_sessions():
     result = await goals_mod.manual_adapt(goal_id)
 
     assert result == {"followup_sessions_added": 0, "followup_sessions": []}
+
+
+@pytest.mark.asyncio
+async def test_failing_again_adds_no_second_followup(monkeypatched_chain):
+    """Repeated failures, including of the follow-up itself, must not keep growing the plan."""
+    from app.agents.adaptive_planner import handle_quiz_failure
+
+    _, session1_id, _ = await _create_test_data()
+    await _set_quiz_score(session1_id, 0.2)
+    first = await handle_quiz_failure(session1_id, missed=["What is X?"])
+    assert first["followup_session_added"]
+    assert "What is X?" in monkeypatched_chain.invoke.call_args[0][0][1]["content"]
+
+    assert not (await handle_quiz_failure(session1_id))["followup_session_added"]
+    followup_id = first["followup_session"]["id"]
+    await _set_quiz_score(followup_id, 0.2)
+    assert not (await handle_quiz_failure(followup_id))["followup_session_added"]

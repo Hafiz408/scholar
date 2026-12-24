@@ -40,7 +40,7 @@ def _compute_weak_sessions(
     questions: list[TestQuestion],
     per_question_results,
 ) -> list[int]:
-    """Return sorted list of session_numbers where correct/total < WEAK_SESSION_THRESHOLD."""
+    """Return sorted list of session_numbers where correct/total <= WEAK_SESSION_THRESHOLD."""
     session_stats: dict[int, dict] = defaultdict(lambda: {"correct": 0, "total": 0})
     q_to_session = {q.id: q.session_number for q in questions}
     for pqr in per_question_results:
@@ -52,7 +52,7 @@ def _compute_weak_sessions(
             session_stats[snum]["correct"] += 1
     weak = []
     for snum, stats in session_stats.items():
-        if stats["total"] > 0 and stats["correct"] / stats["total"] < WEAK_SESSION_THRESHOLD:
+        if stats["total"] > 0 and stats["correct"] / stats["total"] <= WEAK_SESSION_THRESHOLD:
             weak.append(snum)
     return sorted(weak)
 
@@ -74,7 +74,7 @@ async def generate_final_test(goal_id: str) -> list[TestQuestionPublic]:
         # Guard 2: goal must have at least one session
         total_count = (
             await session.execute(
-                select(func.count()).select_from(StudySession).where(StudySession.goal_id == goal_id)
+                select(func.count()).select_from(StudySession).where(StudySession.goal_id == goal_id, StudySession.followup_for.is_(None))
             )
         ).scalar_one()
 
@@ -86,7 +86,7 @@ async def generate_final_test(goal_id: str) -> list[TestQuestionPublic]:
             await session.execute(
                 select(func.count())
                 .select_from(StudySession)
-                .where(StudySession.goal_id == goal_id, StudySession.status != "complete")
+                .where(StudySession.goal_id == goal_id, StudySession.followup_for.is_(None), StudySession.status != "complete")
             )
         ).scalar_one()
 
@@ -100,12 +100,12 @@ async def generate_final_test(goal_id: str) -> list[TestQuestionPublic]:
         session_rows = (
             await session.execute(
                 select(StudySession)
-                .where(StudySession.goal_id == goal_id)
+                .where(StudySession.goal_id == goal_id, StudySession.followup_for.is_(None))
                 .order_by(StudySession.session_number)
             )
         ).scalars().all()
 
-    sessions = [{"session_number": r.session_number, "topic": r.topic} for r in session_rows]
+    sessions = [{"session_number": r.session_number, "topic": r.topic, "pages": r.pages} for r in session_rows]
     source_ids = json.loads(goal_obj.knowledge_source_ids or "[]")
 
     questions = await generate_test(sessions=sessions, source_ids=source_ids)

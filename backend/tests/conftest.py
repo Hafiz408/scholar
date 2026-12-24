@@ -4,6 +4,7 @@ import app.core.database as db
 
 
 def pytest_configure(config):
+    config.addinivalue_line("markers", "real_answer_check: keep the answer check active")
     config.addinivalue_line("markers", "integration: marks tests as integration tests (require live APIs)")
 
 
@@ -39,3 +40,16 @@ def _reset_async_engine():
             asyncio.run(eng.dispose())
         except Exception:
             pass
+
+
+@pytest.fixture(autouse=True)
+def _agreeing_answer_check(monkeypatch, request):
+    """Mocked questions have no real text to check against, so skip the model's second pass."""
+    if "real_answer_check" in request.keywords:
+        return
+    import app.agents.quiz_agent as quiz_agent
+
+    async def pick(questions, text, count):
+        return quiz_agent.finalize_questions(questions)[:count]
+
+    monkeypatch.setattr(quiz_agent, "pick_questions", pick)
