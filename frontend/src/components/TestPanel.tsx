@@ -106,7 +106,11 @@ export default function TestPanel({ goalId, goalComplete, sessions, onCompleted 
             <p className="font-serif text-4xl font-semibold text-ink">{Math.round(result.score * 100)}%</p>
             <p className="mt-1 text-sm text-ink-soft">
               {result.correct_count} of {result.total_questions} correct.{' '}
-              {result.goal_complete ? 'You passed. Goal complete!' : 'You need 70% to complete this goal.'}
+              {result.goal_complete
+                ? 'You passed. Goal complete!'
+                : goalComplete
+                  ? 'This goal stays complete.'
+                  : 'You need 70% to complete this goal.'}
             </p>
           </div>
           {review.length > 0 && (

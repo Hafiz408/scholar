@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { mutate } from 'swr'
 import { streamSuperChat } from '@/lib/sse'
-import { deleteSuperThread, errorMessage, followConversation, getSuperThread } from '@/lib/api'
+import { deleteSuperThread, errorMessage, followConversation, withoutPending, getSuperThread } from '@/lib/api'
 import { focusSoon } from '@/lib/focus'
 import { useSuperThreads, useSources } from '@/lib/hooks'
 import { Button } from '@/components/ui'
@@ -27,6 +27,7 @@ export default function SuperPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
   const [isStreaming, setIsStreaming] = useState(false)
+  const [pending, setPending] = useState(false) // an answer from an earlier visit; it doesn't block a new question
   const [status, setStatus] = useState('') // announced to screen readers
 
   const cancelRef = useRef<(() => void) | null>(null)
@@ -61,6 +62,7 @@ export default function SuperPage() {
     cancelRef.current?.()
     cancelRef.current = null
     setIsStreaming(false)
+    setPending(false)
     setMessages([])
     setInput('')
     setActiveThreadId(freshThreadId())
@@ -72,17 +74,19 @@ export default function SuperPage() {
       cancelRef.current?.()
       cancelRef.current = null
       setIsStreaming(false)
-        setMessages([])
+      setPending(false)
+      setMessages([])
       setInput('')
       setActiveThreadId(threadId)
       cancelRef.current = followConversation(
         () => getSuperThread(threadId).then((thread) => thread.messages),
         (loaded, pending) => {
           setMessages(pending ? [...loaded, { role: 'assistant', content: '', citations: [] }] : loaded)
-          setIsStreaming(pending)
+          setPending(pending)
         },
         () => {
           setStatus('This conversation could not be loaded')
+          setActiveThreadId(freshThreadId()) // so choosing it again retries
           setMessages([
             {
               role: 'assistant',
@@ -111,6 +115,8 @@ export default function SuperPage() {
   const handleSend = useCallback(() => {
     const msg = input.trim()
     if (!msg || isStreaming) return
+    cancelRef.current?.() // stop loading history, or it would replace this turn
+    setPending(false)
 
     setInput('')
     if (textareaRef.current) textareaRef.current.style.height = 'auto'
@@ -120,7 +126,7 @@ export default function SuperPage() {
 
     // Optimistically append user + empty assistant bubbles.
     setMessages((prev) => [
-      ...prev,
+      ...withoutPending(prev),
       { role: 'user', content: msg, citations: [] },
       { role: 'assistant', content: '', citations: [] },
     ])
@@ -184,7 +190,7 @@ export default function SuperPage() {
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
         e.preventDefault()
         handleSend()
       }
@@ -199,7 +205,7 @@ export default function SuperPage() {
 
   // ─── Streaming indicator on the last assistant bubble ────────────────────────
   const lastMessageIsStreaming =
-    isStreaming &&
+    (isStreaming || pending) &&
     messages.length > 0 &&
     messages[messages.length - 1].role === 'assistant'
 

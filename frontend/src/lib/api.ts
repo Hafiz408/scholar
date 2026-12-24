@@ -91,7 +91,9 @@ export function followConversation(
       show(messages, pending)
       if (pending) setTimeout(() => !cancelled && check(attempt + 1), 2000)
     } catch {
-      if (!cancelled) onError()
+      if (cancelled) return
+      if (attempt && attempt < 30) setTimeout(() => !cancelled && check(attempt + 1), 2000)
+      else onError()
     }
   }
   check(0)
@@ -99,6 +101,10 @@ export function followConversation(
     cancelled = true
   }
 }
+
+/** The messages without the empty bubble that stands for an answer still being written. */
+export const withoutPending = (messages: ChatMessage[]) =>
+  messages.at(-1)?.role === 'assistant' && !messages.at(-1)?.content ? messages.slice(0, -1) : messages
 
 /** What to show the user for a failed call: the server's own message, or something plain. */
 export function errorMessage(err: unknown): string {

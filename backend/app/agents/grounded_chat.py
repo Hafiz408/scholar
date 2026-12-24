@@ -258,6 +258,13 @@ async def stream_grounded_chat(
         raise
     except Exception:
         logger.exception("Chat stream failed for thread %s", thread_id)
-        yield sse("error", content="Something went wrong while answering. Please try again.")
+        apology = "Something went wrong while answering. Please try again."
+        try:
+            # Recorded, or the chat would wait for this answer whenever it is reopened.
+            saved = [*messages, {"role": "assistant", "content": apology, "citations": []}]
+            await save_messages(checkpointer, thread_id, saved)
+        except Exception:
+            logger.exception("Could not record the failed turn for thread %s", thread_id)
+        yield sse("error", content=apology)
     finally:
         lock.release()

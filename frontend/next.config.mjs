@@ -3,7 +3,8 @@ const nextConfig = {
   // Gzip buffers the SSE streams, so answers would arrive all at once.
   compress: false,
   // The proxy gives up after 30s by default; long plans and final tests take longer.
-  experimental: { proxyTimeout: 180_000 },
+  // It also cuts uploads off at 10 MB by default; books may be up to 50 MB.
+  experimental: { proxyTimeout: 180_000, proxyClientMaxBodySize: '55mb' },
   // Do not 308-strip trailing slashes before applying rewrites. Without this,
   // `/api/knowledge/` is redirected to `/api/knowledge`, then proxied to the
   // backend without a slash, which FastAPI 307-redirects to an absolute

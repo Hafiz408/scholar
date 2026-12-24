@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { followConversation, getSessionChat } from '@/lib/api'
+import { followConversation, withoutPending, getSessionChat } from '@/lib/api'
 import { streamChat } from '@/lib/sse'
 import MessageBubble from '@/components/MessageBubble'
 import type { ChatMessage } from '@/types'
@@ -14,6 +14,7 @@ export default function ChatPanel({ sessionId }: ChatPanelProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [inputValue, setInputValue] = useState('')
   const [streaming, setStreaming] = useState(false)
+  const [pending, setPending] = useState(false) // an answer from an earlier visit; it doesn't block a new question
   const [status, setStatus] = useState('') // announced to screen readers
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -25,7 +26,7 @@ export default function ChatPanel({ sessionId }: ChatPanelProps) {
       () => getSessionChat(sessionId),
       (saved, pending) => {
         setMessages(pending ? [...saved, { role: 'assistant', content: '', citations: [] }] : saved)
-        setStreaming(pending)
+        setPending(pending)
       },
       () => {} // the chat still works without its history
     )
@@ -52,10 +53,11 @@ export default function ChatPanel({ sessionId }: ChatPanelProps) {
     if (!text || streaming) return
     cleanupRef.current?.() // stop loading history, or it would replace this turn
     setInputValue('')
+    setPending(false)
     setStreaming(true)
     setStatus('Scholar is answering')
     setMessages((prev) => [
-      ...prev,
+      ...withoutPending(prev),
       { role: 'user', content: text, citations: [] },
       { role: 'assistant', content: '', citations: [] },
     ])
@@ -83,7 +85,7 @@ export default function ChatPanel({ sessionId }: ChatPanelProps) {
           </p>
         )}
         {messages.map((message, i) => (
-          <MessageBubble key={i} message={message} isStreaming={streaming && i === messages.length - 1} />
+          <MessageBubble key={i} message={message} isStreaming={(streaming || pending) && i === messages.length - 1} />
         ))}
       </div>
       <p role="status" className="sr-only">

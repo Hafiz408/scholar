@@ -459,3 +459,25 @@ async def test_chat_reads_whole_pages_and_the_page_after(monkeypatch):
         (4, "page four\n[Visual content: a chart]"), (5, "page five"),
         (8, "scan one"), (8, "scan two"), (None, "web text"),
     ]
+
+
+async def test_a_failed_answer_is_recorded_so_the_chat_stops_waiting(monkeypatch):
+    from app.agents import grounded_chat
+
+    saved = []
+
+    async def load(*_):
+        return []
+
+    async def save(_, __, messages):
+        saved.append(messages)
+
+    async def fail(*_, **__):
+        raise RuntimeError("model unavailable")
+
+    monkeypatch.setattr(grounded_chat, "load_messages", load)
+    monkeypatch.setattr(grounded_chat, "save_messages", save)
+    monkeypatch.setattr(grounded_chat, "retrieve", fail)
+    events = [e async for e in grounded_chat.stream_grounded_chat("q", "t-fail", ["s"], None, 5)]
+    assert events[-1].startswith("event: error")
+    assert [m["role"] for m in saved[-1]] == ["user", "assistant"]
