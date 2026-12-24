@@ -48,10 +48,8 @@ def _agreeing_answer_check(monkeypatch, request):
     if "real_answer_check" in request.keywords:
         return
     import app.agents.quiz_agent as quiz_agent
-    import app.agents.test_agent as test_agent
 
     async def pick(questions, text, count):
         return quiz_agent.finalize_questions(questions)[:count]
 
     monkeypatch.setattr(quiz_agent, "pick_questions", pick)
-    monkeypatch.setattr(test_agent, "pick_questions", pick)

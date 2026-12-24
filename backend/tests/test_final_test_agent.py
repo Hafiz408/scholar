@@ -520,7 +520,7 @@ async def test_final_test_reads_each_sessions_planned_pages(monkeypatch, monkeyp
 
     monkeypatch.setattr(ta_mod, "session_pages", pages)
     monkeypatch.setattr(ta_mod, "retrieve", search)
-    monkeypatch.setattr(ta_mod, "pick_questions", pick)
+    monkeypatch.setattr("app.agents.quiz_agent.pick_questions", pick)
     await router_mod.generate_final_test(goal_id)
 
     written = [c.args[0][1]["content"].split("Context:\n")[1] for c in monkeypatched_chain.invoke.call_args_list]
@@ -579,7 +579,7 @@ async def test_a_session_whose_questions_are_all_rejected_is_tried_again(monkeyp
         return next(batches)
 
     monkeypatch.setattr(ta_mod, "session_pages", pages)
-    monkeypatch.setattr(ta_mod, "pick_questions", pick)
+    monkeypatch.setattr("app.agents.quiz_agent.pick_questions", pick)
     result = await ta_mod._session_questions({"session_number": 4, "topic": "t", "pages": "[]"}, 1, [], [])
     assert [q.session_number for q in result] == [4]
 
@@ -601,5 +601,5 @@ async def test_a_failed_retry_keeps_the_first_questions(monkeypatch, monkeypatch
         return [question]
 
     monkeypatch.setattr(ta_mod, "session_pages", pages)
-    monkeypatch.setattr(ta_mod, "pick_questions", pick)
+    monkeypatch.setattr("app.agents.quiz_agent.pick_questions", pick)
     assert len(await ta_mod._session_questions({"session_number": 4, "topic": "t"}, 2, [], [])) == 1

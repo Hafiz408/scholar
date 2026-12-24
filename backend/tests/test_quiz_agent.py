@@ -218,3 +218,16 @@ def test_answers_to_replaced_questions_are_refused_not_marked_wrong():
     with pytest.raises(HTTPException) as refused:
         evaluate_quiz(current, {"old": 0})
     assert refused.value.status_code == 409
+
+
+async def test_a_short_quiz_is_tried_again_and_the_longer_one_kept(monkeypatch):
+    from unittest.mock import MagicMock
+    from app.agents import quiz_agent
+
+    batches = iter([["a"], ["b", "c", "d"]])
+
+    async def pick(*_):
+        return next(batches)
+
+    monkeypatch.setattr(quiz_agent, "pick_questions", pick)
+    assert await quiz_agent.write_questions(MagicMock(), [], "book", 5) == ["b", "c", "d"]

@@ -5,7 +5,7 @@ from pydantic import BaseModel
 
 from app.agents.note_generator import covered_elsewhere
 from app.agents.prompts import TEST_SYSTEM_PROMPT
-from app.agents.quiz_agent import pick_questions
+from app.agents.quiz_agent import write_questions
 from app.core.llm_factory import get_structured_llm
 from app.retrieval.hybrid_retriever import retrieve
 from app.retrieval.outline import session_pages
@@ -36,7 +36,6 @@ async def _session_questions(
     session: dict, count: int, source_ids: list[str], other_topics: list[str]
 ) -> list[TestQuestion]:
     """Generate questions for one session; fewer, or none, if generation fails."""
-    questions: list[TestQuestion] = []
     try:
         context = "\n\n".join(p["text"] for p in await session_pages(session.get("pages")))
         if not context:
@@ -49,15 +48,10 @@ async def _session_questions(
                 "content": f"Session topic: {session['topic']}\n\n{covered_elsewhere(other_topics)}Context:\n{context}",
             },
         ]
-        for _ in range(2):  # the answer check can reject most of a batch, so try once more
-            result = await asyncio.to_thread(_test_chain.invoke, messages)
-            batch = await pick_questions(result.questions, context, count)
-            questions = max(questions, batch, key=len)
-            if len(questions) == count:
-                break
+        questions = await write_questions(_test_chain, messages, context, count)
     except Exception:
-        # Keep what an earlier try produced.
         logger.exception("Test questions failed for session %d", session["session_number"])
+        return []
     for q in questions:
         q.session_number = session["session_number"]
     return questions

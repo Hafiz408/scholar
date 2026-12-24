@@ -5,9 +5,11 @@ from itertools import zip_longest
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 from app.core.llm_factory import get_structured_llm
+from app.core.logging import get_logger
 from app.agents.prompts import ANSWER_CHECK_PROMPT, QUIZ_SYSTEM_PROMPT
 from app.retrieval.outline import session_pages
 
+logger = get_logger(__name__)
 
 MAX_NOTES_CHARS = 24_000
 QUIZ_QUESTIONS = 5
@@ -104,6 +106,22 @@ async def pick_questions(questions: list, text: str, count: int) -> list:
     return turns
 
 
+async def write_questions(chain, messages: list, text: str, count: int) -> list:
+    """Generate and check questions, trying once more if the check rejects too many."""
+    best: list = []
+    for _ in range(2):
+        try:
+            result = await asyncio.to_thread(chain.invoke, messages)
+            best = max(best, await pick_questions(result.questions, text, count), key=len)
+        except Exception:
+            if not best:
+                raise
+            logger.exception("Second try at questions failed; keeping the first")
+        if len(best) == count:
+            break
+    return best
+
+
 def _make_quiz_chain():
     return get_structured_llm(QuizOutput, temperature=0.3)
 
@@ -129,10 +147,9 @@ async def generate_quiz(
             ),
         },
     ]
-    result = await asyncio.to_thread(_quiz_chain.invoke, messages)
     # The notes are AI-written, so check answers against the book itself where we can.
     book = "\n\n".join(p["text"] for p in await session_pages(pages))
-    return await pick_questions(result.questions, book or notes_markdown[:MAX_NOTES_CHARS], QUIZ_QUESTIONS)
+    return await write_questions(_quiz_chain, messages, book or notes_markdown[:MAX_NOTES_CHARS], QUIZ_QUESTIONS)
 
 
 def evaluate_quiz(
