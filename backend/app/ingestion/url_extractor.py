@@ -9,6 +9,7 @@ from app.ingestion.errors import IngestionError
 
 MAX_REDIRECTS = 5
 MAX_BYTES = 10 * 1024 * 1024
+MAX_SECONDS = 60
 
 
 async def _public_ip(url: httpx.URL) -> str:
@@ -34,7 +35,10 @@ async def _fetch_public(address: str) -> str:
     """GET a public web page, checking every redirect and connecting only to the checked IP."""
     try:
         url = httpx.URL(address)
-        async with httpx.AsyncClient(timeout=20, trust_env=False) as client:
+        async with (
+            asyncio.timeout(MAX_SECONDS),
+            httpx.AsyncClient(timeout=20, trust_env=False) as client,
+        ):
             for _ in range(MAX_REDIRECTS + 1):
                 ip = await _public_ip(url)
                 request = client.build_request(
@@ -43,6 +47,8 @@ async def _fetch_public(address: str) -> str:
                     headers={
                         "Host": url.netloc.decode(),
                         "User-Agent": "Mozilla/5.0 (compatible; Scholar study app)",
+                        # A small compressed reply can unpack to gigabytes before a size check.
+                        "Accept-Encoding": "identity",
                     },
                     extensions={"sni_hostname": url.host},
                 )
@@ -56,15 +62,20 @@ async def _fetch_public(address: str) -> str:
                             f"The website refused the request (error {response.status_code}). "
                             "Try saving the page as a PDF and uploading that."
                         )
+                    if response.headers.get("content-encoding", "identity").lower() != "identity":
+                        raise IngestionError(
+                            "That website only sends compressed pages, which can't be added. "
+                            "Try saving the page as a PDF and uploading that."
+                        )
                     body = b""
-                    async for part in response.aiter_bytes():
+                    async for part in response.aiter_raw():
                         body += part
                         if len(body) > MAX_BYTES:
                             raise IngestionError("That page is too large to add.")
                     return body.decode(response.encoding or "utf-8", errors="replace")
                 finally:
                     await response.aclose()
-    except (httpx.HTTPError, httpx.InvalidURL) as exc:
+    except (httpx.HTTPError, httpx.InvalidURL, TimeoutError) as exc:
         raise IngestionError("That web page could not be loaded.") from exc
     raise IngestionError("That web address redirects too many times.")
 

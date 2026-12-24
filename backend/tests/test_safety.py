@@ -33,3 +33,26 @@ def test_cross_site_writes_are_refused(origin, refused):
     # No lifespan: an empty body fails validation (422) before touching the database.
     response = TestClient(app).post("/goals", content=b"{}", headers=headers)
     assert response.status_code == (403 if refused else 422)
+
+
+def test_compressed_pages_are_refused_before_unpacking(monkeypatch):
+    import gzip
+    import httpx
+    from app.ingestion import url_extractor
+
+    def reply(request):
+        assert request.headers["accept-encoding"] == "identity"
+        return httpx.Response(
+            200, headers={"content-encoding": "gzip"}, stream=httpx.ByteStream(gzip.compress(b"0" * 10**7))
+        )
+
+    async def public(_):
+        return "93.184.216.34"
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(url_extractor, "_public_ip", public)
+    monkeypatch.setattr(
+        url_extractor.httpx, "AsyncClient", lambda **_: client(transport=httpx.MockTransport(reply))
+    )
+    with pytest.raises(IngestionError, match="compressed"):
+        asyncio.run(url_extractor._fetch_public("https://example.com"))
