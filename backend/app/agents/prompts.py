@@ -54,12 +54,7 @@ RULES:
 - Be concise and focused on the student's specific question
 """
 
-QUIZ_SYSTEM_PROMPT = """You are an expert quiz generator for {level} level students.
-Generate exactly {count} multiple-choice questions based on the provided notes.
-
-RULES:
-- Each question must have exactly 4 different options
-- Every wrong option must be false by the text, or no answer at all to the question. Test each one: a second true
+OPTION_RULES = """- Every wrong option must be false by the text, or no answer at all to the question. Test each one: a second true
   reason, effect or description, or the right answer in other words, is not allowed. Prefer "what", "which" and
   "what happens when" to "why", which often has several true answers
 - Each option makes one short claim. Leave out reasons and second clauses, unless the question asks why;
@@ -68,7 +63,14 @@ RULES:
   the correct one should be the shortest, a middle one and the longest about equally often
 - Copy code, symbols and numbers exactly as they appear; don't ask about code whose result isn't shown
 - Don't refer to options by letter or position; their order will change
-- One option must be unambiguously correct
+"""
+
+QUIZ_SYSTEM_PROMPT = """You are an expert quiz generator for {level} level students.
+Generate exactly {count} multiple-choice questions based on the provided notes.
+
+RULES:
+- Each question must have exactly 4 different options
+""" + OPTION_RULES + """- One option must be unambiguously correct
 - Distractors must be plausible but clearly wrong
 - Include a clear explanation for the correct answer. Give a cause only if the notes give it
 - Questions must test understanding of the subject, not memorization of exact phrasing.
@@ -109,16 +111,7 @@ grounded ONLY in the provided context.
 RULES:
 - Each question must have exactly 4 different options, with one unambiguously correct
 - Check that every part of the correct option answers the question as asked
-- Every wrong option must be false by the text, or no answer at all to the question. Test each one: a second true
-  reason, effect or description, or the right answer in other words, is not allowed. Prefer "what", "which" and
-  "what happens when" to "why", which often has several true answers
-- Each option makes one short claim. Leave out reasons and second clauses, unless the question asks why;
-  extra words are where false details slip in. Reasons belong in the explanation
-- Write all four options at the same level of detail, with lengths in varied order: across the questions,
-  the correct one should be the shortest, a middle one and the longest about equally often
-- Copy code, symbols and numbers exactly as they appear; don't ask about code whose result isn't shown
-- Don't refer to options by letter or position; their order will change
-- Ask about this session's topic only, and ask each fact once
+""" + OPTION_RULES + """- Ask about this session's topic only, and ask each fact once
 - Test understanding of the subject. Don't mention "the context", chapters, pages or the syllabus
 - Include a clear explanation for the correct answer
 """

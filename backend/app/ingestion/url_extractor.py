@@ -91,6 +91,5 @@ async def extract_url(url: str) -> dict:
     return {
         "title": meta.title if meta and meta.title else url,
         "text": text,
-        "word_count": word_count,
         "page_count": max(1, word_count // 300),
     }

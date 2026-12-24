@@ -28,11 +28,7 @@ class StudyPlanOutput(BaseModel):
     rationale: str
 
 
-def _make_planner_chain():
-    return get_structured_llm(StudyPlanOutput, temperature=0)
-
-
-_planner_chain = _make_planner_chain()
+_planner_chain = get_structured_llm(StudyPlanOutput, temperature=0)
 
 
 async def generate_plan(

@@ -6,8 +6,8 @@ from sqlalchemy import select
 
 from app.core.database import get_session
 from app.models.db_models import StudySession, StudyGoal
-from app.agents.grounded_chat import load_messages
-from app.agents.session_chat import session_thread_id, stream_chat
+from app.agents.grounded_chat import load_messages, stream_grounded_chat
+from app.agents.session_chat import session_thread_id
 from app.models.schemas import ThreadMessage
 
 router = APIRouter(prefix="/sessions", tags=["chat"])
@@ -47,11 +47,8 @@ async def chat_in_session(
     checkpointer = request.app.state.checkpointer
 
     async def event_generator():
-        async for event in stream_chat(
-            session_id=session_id,
-            message=body.message,
-            source_ids=source_ids,
-            checkpointer=checkpointer,
+        async for event in stream_grounded_chat(
+            body.message, session_thread_id(session_id), source_ids, checkpointer, top_k=5
         ):
             if await request.is_disconnected():
                 break

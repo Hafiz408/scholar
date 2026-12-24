@@ -109,7 +109,6 @@ export default function ChatPanel({ sessionId }: ChatPanelProps) {
             'min-w-0 flex-1 rounded-xl border border-surface-ring bg-surface-subtle px-3.5 py-2 text-base text-ink-soft md:text-sm',
             'placeholder:text-ink-muted',
             'focus:border-primary-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary-400/30',
-            'disabled:cursor-not-allowed disabled:opacity-50',
           ].join(' ')}
         />
         <button

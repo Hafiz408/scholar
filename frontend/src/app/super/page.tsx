@@ -131,34 +131,19 @@ export default function SuperPage() {
       { role: 'assistant', content: '', citations: [] },
     ])
 
+    const updateAnswer = (change: (last: ChatMessage) => ChatMessage) =>
+      setMessages((prev) => {
+        const last = prev[prev.length - 1]
+        return last?.role === 'assistant' ? [...prev.slice(0, -1), change(last)] : prev
+      })
+
     const cancel = streamSuperChat(
       msg,
       activeThreadId,
       // onToken — append to last assistant bubble
-      (token) => {
-        setMessages((prev) => {
-          const updated = [...prev]
-          const last = updated[updated.length - 1]
-          if (last?.role === 'assistant') {
-            updated[updated.length - 1] = {
-              ...last,
-              content: last.content + token,
-            }
-          }
-          return updated
-        })
-      },
+      (token) => updateAnswer((m) => ({ ...m, content: m.content + token })),
       // onCitations — set on last assistant bubble
-      (chunks) => {
-        setMessages((prev) => {
-          const updated = [...prev]
-          const last = updated[updated.length - 1]
-          if (last?.role === 'assistant') {
-            updated[updated.length - 1] = { ...last, citations: chunks }
-          }
-          return updated
-        })
-      },
+      (citations) => updateAnswer((m) => ({ ...m, citations })),
       // onDone — stop streaming, revalidate rail so new/updated thread shows up
       () => {
         setIsStreaming(false)
@@ -167,17 +152,7 @@ export default function SuperPage() {
       },
       // onError
       (errMsg) => {
-        setMessages((prev) => {
-          const updated = [...prev]
-          const last = updated[updated.length - 1]
-          if (last?.role === 'assistant') {
-            updated[updated.length - 1] = {
-              ...last,
-              content: [last.content, `_${errMsg}_`].filter(Boolean).join('\n\n'),
-            }
-          }
-          return updated
-        })
+        updateAnswer((m) => ({ ...m, content: [m.content, `_${errMsg}_`].filter(Boolean).join('\n\n') }))
         setInput(msg) // so the question needn't be typed again
         setStatus(`The answer failed. ${errMsg}`)
         mutate('super-threads')
@@ -303,7 +278,6 @@ export default function SuperPage() {
               className={[
                 'min-w-0 flex-1 resize-none rounded-xl border border-surface-ring bg-surface px-4 py-3 text-base md:text-sm text-ink-soft placeholder:text-ink-muted',
                 'focus:border-primary-400 focus:outline-none focus:ring-2 focus:ring-primary-400/30',
-                'disabled:cursor-not-allowed disabled:opacity-50',
                 'max-h-36 overflow-y-auto leading-relaxed',
               ].join(' ')}
               style={{

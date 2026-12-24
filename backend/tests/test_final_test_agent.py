@@ -6,7 +6,6 @@ against the test Postgres instance (same DB the app uses).
 
 Coverage:
     TST-01 / TST-02  — generate_test() tags session_number; caps at MAX_TEST_QUESTIONS
-    TST-03           — SKIPPED (init_db() removed; schema managed by ORM + Postgres)
     TST-04           — generate_final_test() returns 400 for incomplete/no sessions
     TST-05           — submit_final_test() marks goal complete when score >= 0.70
     TST-06           — submit_final_test() returns weak_session_numbers
@@ -103,16 +102,6 @@ async def _set_session_status(session_id: str, status: str):
         obj = await session.get(StudySession, session_id)
         if obj:
             obj.status = status
-            await session.commit()
-    await engine.dispose()
-
-
-async def _set_session_quiz_score(session_id: str, score: float):
-    factory, engine = _make_session_factory()
-    async with factory() as session:
-        obj = await session.get(StudySession, session_id)
-        if obj:
-            obj.quiz_score = score
             await session.commit()
     await engine.dispose()
 
@@ -271,8 +260,6 @@ async def test_every_session_is_tested(monkeypatch, mock_retrieve):
     spread = await tested(30)
     assert len(spread) == ta_mod.MAX_TEST_QUESTIONS and max(spread) > 27
 
-
-# ── TST-03: init_db() creates cumulative_tests table ─────────────────────────
 
 # ── TST-04: generate_final_test returns 400 for bad goal state ────────────────
 

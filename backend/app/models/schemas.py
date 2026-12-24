@@ -16,14 +16,6 @@ class KnowledgeSource(BaseModel):
     created_at: datetime
 
 
-class IngestionStatus(BaseModel):
-    source_id: str
-    status: str
-    pages_processed: int
-    total_pages: int
-    error: Optional[str] = None
-
-
 # Retrieval
 RetrievalStrategy = Literal["pageindex", "vector", "hybrid"]
 

@@ -13,7 +13,7 @@ def test_keeps_short_pages_and_skips_empty_ones(tmp_path):
         pdf.save(path)
 
     pages, meta = extract_pdf(str(path))
-    assert [(p["page_number"], p["word_count"]) for p in pages] == [(1, 3), (3, 1)]
+    assert [(p["page_number"], len(p["text"].split())) for p in pages] == [(1, 3), (3, 1)]
     assert meta == {"total_pages": 3}
 
 

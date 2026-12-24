@@ -14,7 +14,7 @@ from sqlalchemy import select, delete
 from app.config import settings
 from app.core.database import get_session
 from app.models.db_models import KnowledgeSource as KnowledgeSourceORM, StudyGoal, to_dict
-from app.models.schemas import KnowledgeSource, IngestionStatus
+from app.models.schemas import KnowledgeSource
 from app.ingestion.pipeline import run_ingestion
 from app.ingestion.embedder import delete_chunks_for_source
 from app.ingestion.pageindex_builder import delete_pageindex_doc
@@ -84,31 +84,6 @@ async def upload_knowledge(
     background_tasks.add_task(run_ingestion, source_id, save_path, url, title)
 
     return {"source_id": source_id, "status": "pending"}
-
-
-@router.get("/{source_id}/status", response_model=IngestionStatus)
-async def get_status(source_id: str):
-    """Return the current ingestion status for a knowledge source."""
-    async with get_session() as session:
-        obj = (
-            await session.execute(
-                select(KnowledgeSourceORM).where(KnowledgeSourceORM.id == source_id)
-            )
-        ).scalar_one_or_none()
-
-    if obj is None:
-        raise HTTPException(status_code=404, detail="Knowledge source not found")
-
-    row = to_dict(obj)
-    status = row["status"]
-    page_count = row["page_count"] or 0
-    return IngestionStatus(
-        source_id=row["id"],
-        status=status,
-        pages_processed=page_count if status == "ready" else 0,
-        total_pages=page_count,
-        error=row["error"],
-    )
 
 
 @router.get("", response_model=list[KnowledgeSource])

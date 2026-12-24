@@ -41,13 +41,17 @@ def _load_tree(doc_id: str) -> Optional[dict]:
 def load_sections(doc_id: Optional[str]) -> list[dict]:
     """Every section of a book in reading order, or [] if it has no outline."""
     tree = _load_tree(doc_id) if doc_id else None
+    return [
+        {**node, "summary": node.get("summary") or node.get("prefix_summary") or ""}
+        for node in _walk((tree or {}).get("structure") or [])
+    ]
 
-    def walk(nodes):
-        for node in nodes:
-            yield {**node, "summary": node.get("summary") or node.get("prefix_summary") or ""}
-            yield from walk(node.get("nodes") or [])
 
-    return list(walk((tree or {}).get("structure") or []))
+def _walk(nodes: list):
+    """Every node of a tree, depth-first in reading order."""
+    for node in nodes:
+        yield node
+        yield from _walk(node.get("nodes") or [])
 
 
 def _section_passages(node: dict, doc_id: str) -> list[tuple[int, str]]:
@@ -79,18 +83,6 @@ def _flatten_skeleton(nodes: list, depth: int = 0) -> str:
         if children:
             lines.append(_flatten_skeleton(children, depth + 1))
     return "\n".join(lines)
-
-
-def _collect_nodes_by_ids(nodes: list, target_ids: set) -> list:
-    """Walk the tree depth-first and return nodes whose id is in target_ids."""
-    result = []
-    for node in nodes:
-        if node.get("node_id") in target_ids:
-            result.append(node)
-        children = node.get("nodes") or []
-        if children:
-            result.extend(_collect_nodes_by_ids(children, target_ids))
-    return result
 
 
 async def _ask_llm_for_node_ids(skeleton: str, query: str, top_k: int) -> list[str]:
@@ -161,7 +153,7 @@ async def fetch_pageindex_chunks(
         # Preserve LLM-ranked order: id → rank position.
         id_rank = {nid: rank for rank, nid in enumerate(node_ids)}
         target_ids = set(node_ids)
-        matched = _collect_nodes_by_ids(nodes, target_ids)
+        matched = [n for n in _walk(nodes) if n.get("node_id") in target_ids]
 
         matched.sort(key=lambda n: id_rank.get(n.get("node_id", ""), len(node_ids)))
         chunks, seen = [], set()

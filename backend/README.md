@@ -22,7 +22,7 @@ Tables are created at startup. If the embedding size changes, books are embedded
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/knowledge/upload` | Add a PDF or a public web page |
-| GET | `/knowledge`, `/knowledge/{id}/status` | List books; indexing status and why one failed |
+| GET | `/knowledge` | List books, with indexing status and why one failed |
 | DELETE | `/knowledge/{id}` | Remove a book (409 while a goal uses it) |
 | GET, POST | `/goals` | List goals; create one with a plan |
 | GET, DELETE | `/goals/{id}` | Goal with its sessions; delete it with its notes, chats and tests |

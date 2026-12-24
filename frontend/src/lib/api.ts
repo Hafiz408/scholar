@@ -109,8 +109,7 @@ export const withoutPending = (messages: ChatMessage[]) =>
 /** What to show the user for a failed call: the server's own message, or something plain. */
 export function errorMessage(err: unknown): string {
   if (err instanceof ApiError && err.status === 0) return "Can't reach Scholar. Check that it is running, then try again."
-  if (err instanceof ApiError && err.detail && err.status < 500) return err.detail
-  if (err instanceof ApiError && err.status === 502 && err.detail) return err.detail
+  if (err instanceof ApiError && err.detail && (err.status < 500 || err.status === 502)) return err.detail
   return 'Something went wrong. Please try again.'
 }
 

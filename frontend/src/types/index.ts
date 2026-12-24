@@ -4,8 +4,6 @@ export type SourceType = "pdf" | "url";
 export type IngestionStatus = "pending" | "indexing_pageindex" | "indexing_vectors" | "ready" | "failed";
 export type GoalLevel = "beginner" | "intermediate" | "advanced";
 export type SessionStatus = "pending" | "in_progress" | "complete";
-export type RetrievalStrategy = "pageindex" | "vector" | "hybrid";
-
 export interface KnowledgeSource {
   id: string;
   title: string;
@@ -59,8 +57,6 @@ export interface RetrievedChunk {
   content: string;
   page_number?: number;
   section_title?: string;
-  relevance_score: number;
-  retrieval_method: RetrievalStrategy;
 }
 
 export interface ChatMessage {

@@ -1,12 +1,10 @@
 interface QuestionListProps {
-  /** Unique per list; groups each question's radio buttons. */
-  name: string
   questions: Array<{ id: string; question: string; options: string[] }>
   answers: Record<number, number>
   onAnswer: (question: number, option: number) => void
 }
 
-export default function QuestionList({ name, questions, answers, onAnswer }: QuestionListProps) {
+export default function QuestionList({ questions, answers, onAnswer }: QuestionListProps) {
   return (
     <div className="space-y-6">
       {questions.map((q, i) => (
@@ -22,7 +20,7 @@ export default function QuestionList({ name, questions, answers, onAnswer }: Que
               >
                 <input
                   type="radio"
-                  name={`${name}-${i}`}
+                  name={q.id}
                   checked={answers[i] === optIdx}
                   onChange={() => onAnswer(i, optIdx)}
                   className="mt-0.5 h-4 w-4 shrink-0 accent-primary-600"

@@ -3,7 +3,6 @@ import threading
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
-from pypdfium2.raw import FPDF_PAGEOBJ_IMAGE
 
 _pdfium_lock = threading.Lock()  # PDFium is not thread-safe
 
@@ -62,7 +61,7 @@ def extract_pdf(file_path: str, first: int = 1, last: int | None = None) -> tupl
     digits and splits words.
 
     Returns (pages, {"total_pages": int}); each page is
-    {"page_number": int, "text": str, "has_images": bool, "word_count": int}.
+    {"page_number": int, "text": str, "has_images": bool}.
     """
     pages = []
     with _pdfium_lock:
@@ -93,8 +92,7 @@ def extract_pdf(file_path: str, first: int = 1, last: int | None = None) -> tupl
                     pages.append({
                         "page_number": number,
                         "text": text,
-                        "has_images": any(page.get_objects(filter=[FPDF_PAGEOBJ_IMAGE], max_depth=3)),
-                        "word_count": len(text.split()),
+                        "has_images": any(page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_IMAGE], max_depth=3)),
                     })
         finally:
             pdf.close()

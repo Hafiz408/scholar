@@ -200,71 +200,58 @@ async def stream_grounded_chat(
     # Each turn rewrites the whole thread, so overlapping turns would lose messages.
     # ponytail: in-process locks; use a Postgres advisory lock if several workers run
     lock = _thread_locks.setdefault(thread_id, asyncio.Lock())
-    await lock.acquire()
-    try:
-        history = await load_messages(checkpointer, thread_id)
-        messages = [*history, {"role": "user", "content": message}]
-        # Save the question first so a turn the user abandons still shows up in the thread.
-        await save_messages(checkpointer, thread_id, messages)
-
-        chunks, retrieval = await gather_passages(message, history, source_ids, top_k)
-        numbers: dict[tuple, int] = {}
-        for i, c in enumerate(chunks, 1):
-            numbers.setdefault(_place(c.source_id, c.page_number, c.content), i)
-
-        prompt = [
-            {
-                "role": "system",
-                "content": CHAT_SYSTEM_PROMPT.format(context=format_context(chunks))
-                + chat_notes(history, source_ids, chunks),
-            },
-            *(
-                {"role": m["role"], "content": renumber(m, numbers)}
-                for m in messages[-MAX_HISTORY_MESSAGES:]
-            ),
-        ]
-        answer = ""
-        async for chunk in get_llm(temperature=0, streaming=True).astream(prompt):
-            if token := chunk_text(chunk):
-                answer += token
-                yield sse("token", content=token)
-
-        # Show only the passages the answer relied on.
-        cited = {int(n) for group in CITATION.findall(answer) for n in re.findall(r"\d+", group)}
-        citations = [
-            {
-                "number": i,
-                "source_id": c.source_id,
-                "source_title": c.source_title,
-                "content": c.content[:MAX_CITED_CHARS],
-                "page_number": c.page_number,
-                "section_title": c.section_title,
-                "relevance_score": c.relevance_score,
-                "retrieval_method": c.retrieval_method,
-            }
-            for i, c in enumerate(chunks, 1)
-            if i in cited
-        ]
-        await save_messages(
-            checkpointer,
-            thread_id,
-            [*messages, {"role": "assistant", "content": answer, "citations": citations}],
-        )
-        yield sse("citations", chunks=citations)
-        yield sse(
-            "done", strategy_used=retrieval.strategy_used, latency_ms=retrieval.latency_ms
-        )
-    except asyncio.CancelledError:
-        raise
-    except Exception:
-        logger.exception("Chat stream failed for thread %s", thread_id)
-        apology = "Something went wrong while answering. Please try again."
+    async with lock:
         try:
-            # Recorded, or the chat would wait for this answer whenever it is reopened.
-            saved = [*messages, {"role": "assistant", "content": apology, "citations": []}]
-            await save_messages(checkpointer, thread_id, saved)
+            history = await load_messages(checkpointer, thread_id)
+            messages = [*history, {"role": "user", "content": message}]
+            # Save the question first so a turn the user abandons still shows up in the thread.
+            await save_messages(checkpointer, thread_id, messages)
+
+            chunks, retrieval = await gather_passages(message, history, source_ids, top_k)
+            numbers: dict[tuple, int] = {}
+            for i, c in enumerate(chunks, 1):
+                numbers.setdefault(_place(c.source_id, c.page_number, c.content), i)
+
+            prompt = [
+                {
+                    "role": "system",
+                    "content": CHAT_SYSTEM_PROMPT.format(context=format_context(chunks))
+                    + chat_notes(history, source_ids, chunks),
+                },
+                *(
+                    {"role": m["role"], "content": renumber(m, numbers)}
+                    for m in messages[-MAX_HISTORY_MESSAGES:]
+                ),
+            ]
+            answer = ""
+            async for chunk in get_llm(temperature=0, streaming=True).astream(prompt):
+                if token := chunk_text(chunk):
+                    answer += token
+                    yield sse("token", content=token)
+
+            # Show only the passages the answer relied on.
+            cited = {int(n) for group in CITATION.findall(answer) for n in re.findall(r"\d+", group)}
+            citations = [
+                {"number": i, **c.model_dump(), "content": c.content[:MAX_CITED_CHARS]}
+                for i, c in enumerate(chunks, 1)
+                if i in cited
+            ]
+            await save_messages(
+                checkpointer,
+                thread_id,
+                [*messages, {"role": "assistant", "content": answer, "citations": citations}],
+            )
+            yield sse("citations", chunks=citations)
+            yield sse(
+                "done", strategy_used=retrieval.strategy_used, latency_ms=retrieval.latency_ms
+            )
         except Exception:
-            logger.exception("Could not record the failed turn for thread %s", thread_id)
-        yield sse("error", content=apology)
-    finally:
-        lock.release()
+            logger.exception("Chat stream failed for thread %s", thread_id)
+            apology = "Something went wrong while answering. Please try again."
+            try:
+                # Recorded, or the chat would wait for this answer whenever it is reopened.
+                saved = [*messages, {"role": "assistant", "content": apology, "citations": []}]
+                await save_messages(checkpointer, thread_id, saved)
+            except Exception:
+                logger.exception("Could not record the failed turn for thread %s", thread_id)
+            yield sse("error", content=apology)

@@ -552,7 +552,7 @@
     </div>
     <div class="flow-step">
       <div class="flow-step-line"><div class="flow-dot" style="border-color:var(--emerald);color:var(--emerald2);">2</div><div class="flow-connector"></div></div>
-      <div class="flow-content"><div class="flow-title">Background ingestion (4 stages)</div><div class="flow-desc">Extract text → build PageIndex tree (PDFs) → chunk + embed into pgvector → mark <code>ready</code>. The frontend polls <code>GET /knowledge/{id}/status</code> every 3s and shows the status badge advancing.</div></div>
+      <div class="flow-content"><div class="flow-title">Background ingestion (4 stages)</div><div class="flow-desc">Extract text → build PageIndex tree (PDFs) → chunk + embed into pgvector → mark <code>ready</code>. The frontend polls <code>GET /knowledge</code> every 3s and shows the status badge advancing.</div></div>
     </div>
     <div class="flow-step">
       <div class="flow-step-line"><div class="flow-dot" style="border-color:var(--purple);color:var(--purple2);">3</div><div class="flow-connector"></div></div>
@@ -810,7 +810,7 @@
     <thead><tr><th>User action</th><th>Route</th><th>Internal</th></tr></thead>
     <tbody>
       <tr><td>Upload PDF / URL</td><td><code>POST /knowledge/upload</code></td><td><code>run_ingestion()</code> (background) → returns <code>source_id</code></td></tr>
-      <tr><td>Poll status / list / delete</td><td><code>GET /knowledge/{id}/status</code> · <code>GET /knowledge/</code> · <code>DELETE /{id}</code></td><td>Postgres + pgvector + disk (cascading delete)</td></tr>
+      <tr><td>List (with status) / delete</td><td><code>GET /knowledge/</code> · <code>DELETE /{id}</code></td><td>Postgres + pgvector + disk (cascading delete)</td></tr>
       <tr><td>Create goal</td><td><code>POST /goals</code></td><td>Planner agent → goal + sessions</td></tr>
       <tr><td>Get goal + plan</td><td><code>GET /goals/{id}</code></td><td>goal + ordered sessions</td></tr>
       <tr><td>Manual adapt</td><td><code>POST /goals/{id}/adapt</code></td><td>Adaptive Planner over failed sessions</td></tr>

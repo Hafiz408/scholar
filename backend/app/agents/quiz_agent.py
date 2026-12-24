@@ -122,11 +122,7 @@ async def write_questions(chain, messages: list, text: str, count: int) -> list:
     return best
 
 
-def _make_quiz_chain():
-    return get_structured_llm(QuizOutput, temperature=0.3)
-
-
-_quiz_chain = _make_quiz_chain()
+_quiz_chain = get_structured_llm(QuizOutput, temperature=0.3)
 
 
 async def generate_quiz(

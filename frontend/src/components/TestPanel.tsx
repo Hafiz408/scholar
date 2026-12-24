@@ -1,12 +1,11 @@
 'use client'
 
-import { useRef, useState } from 'react'
 import Link from 'next/link'
 import QuestionList from '@/components/QuestionList'
 import QuestionReview from '@/components/QuestionReview'
 import { Button, Card } from '@/components/ui'
-import { ApiError, errorMessage, generateFinalTest, submitFinalTest } from '@/lib/api'
-import { useProgress } from '@/lib/progress'
+import { generateFinalTest, submitFinalTest } from '@/lib/api'
+import { useAttempt } from '@/lib/progress'
 import type { StudySession, TestQuestion, TestResult } from '@/types'
 
 const CONFETTI_COLORS = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#3b82f6', '#a855f7', '#ec4899']
@@ -19,32 +18,10 @@ interface TestPanelProps {
 }
 
 export default function TestPanel({ goalId, goalComplete, sessions, onCompleted }: TestPanelProps) {
-  const [busy, setBusy] = useState(false)
-  const { questions, answers, result, begin, answer, finish, reset } = useProgress<TestQuestion, TestResult>(
-    `final-test:${goalId}`
-  )
-  const [error, setError] = useState<string | null>(null)
-  const topRef = useRef<HTMLDivElement>(null)
-
-  // The pressed button disappears at each step, so move focus and view to the new content.
-  const showTop = () =>
-    requestAnimationFrame(() => {
-      topRef.current?.focus({ preventScroll: true })
-      topRef.current?.scrollIntoView({ block: 'start' })
-    })
-
-  async function run(action: () => Promise<void>) {
-    setBusy(true)
-    setError(null)
-    try {
-      await action()
-    } catch (err) {
-      setError(errorMessage(err))
-      if (err instanceof ApiError && err.status === 409) reset() // these questions were replaced
-    } finally {
-      setBusy(false)
-    }
-  }
+  const { questions, answers, result, begin, answer, finish, busy, error, topRef, showTop, run } = useAttempt<
+    TestQuestion,
+    TestResult
+  >(`final-test:${goalId}`)
 
   const start = () =>
     run(async () => {
@@ -89,7 +66,6 @@ export default function TestPanel({ goalId, goalComplete, sessions, onCompleted 
       {questions.length > 0 && !result && (
         <>
           <QuestionList
-            name="t"
             questions={questions}
             answers={answers}
             onAnswer={answer}

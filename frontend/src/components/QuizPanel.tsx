@@ -1,13 +1,12 @@
 'use client'
 
-import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import QuestionList from '@/components/QuestionList'
 import QuestionReview from '@/components/QuestionReview'
 import { Button } from '@/components/ui'
 import { focusSoon } from '@/lib/focus'
-import { ApiError, errorMessage, generateQuiz, submitQuiz } from '@/lib/api'
-import { useProgress } from '@/lib/progress'
+import { generateQuiz, submitQuiz } from '@/lib/api'
+import { useAttempt } from '@/lib/progress'
 import type { QuizQuestion, QuizResult, StudySession } from '@/types'
 
 interface QuizPanelProps {
@@ -27,33 +26,10 @@ export default function QuizPanel({
   onFollowupAdded,
 }: QuizPanelProps) {
   const router = useRouter()
-  const [busy, setBusy] = useState(false)
-  const { questions, answers, result, begin, answer, finish, reset } = useProgress<QuizQuestion, QuizResult>(
-    `quiz:${sessionId}`
-  )
-  const [error, setError] = useState<string | null>(null)
-  const topRef = useRef<HTMLDivElement>(null)
-
-  // The pressed button disappears at each step, so move focus and view to the new content.
-  const showTop = () =>
-    requestAnimationFrame(() => {
-      topRef.current?.focus({ preventScroll: true })
-      topRef.current?.scrollIntoView({ block: 'start' })
-    })
-
-  async function run(action: () => Promise<void>) {
-    setBusy(true)
-    setError(null)
-    try {
-      await action()
-    } catch (err) {
-      setError(errorMessage(err))
-      if (err instanceof ApiError && err.status === 409) reset() // these questions were replaced
-      focusSoon('quiz-action')
-    } finally {
-      setBusy(false)
-    }
-  }
+  const { questions, answers, result, begin, answer, finish, busy, error, topRef, showTop, run } = useAttempt<
+    QuizQuestion,
+    QuizResult
+  >(`quiz:${sessionId}`, () => focusSoon('quiz-action'))
 
   const start = () =>
     run(async () => {
@@ -96,7 +72,6 @@ export default function QuizPanel({
       {questions.length > 0 && !result && (
         <>
           <QuestionList
-            name="q"
             questions={questions}
             answers={answers}
             onAnswer={answer}
